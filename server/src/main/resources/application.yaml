@@ -3,9 +3,21 @@ spring:
     name: robin
   main:
     banner-mode: "off"
+  jackson:
+    deserialization:
+      # The contract marks request bodies with additionalProperties: false.
+      fail-on-unknown-properties: true
 
 # Robin is a local-first application: the CLI starts the service, which binds to
 # loopback on an OS-assigned port and reports it for the current launch.
 server:
   address: 127.0.0.1
   port: 0
+
+robin:
+  # SQLite library file. Unset means the OS user's Robin application-data directory.
+  library-path: ${ROBIN_LIBRARY_PATH:}
+  # Per-launch token the CLI generates and passes to the service. Every /api/** request
+  # must send it as `Authorization: Bearer <token>`. The service refuses to start without it.
+  local-api:
+    token: ${ROBIN_LOCAL_API_TOKEN:}
