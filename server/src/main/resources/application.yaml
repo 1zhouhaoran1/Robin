@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: robin
+  main:
+    banner-mode: "off"
+
+# Robin is a local-first application: the CLI starts the service, which binds to
+# loopback on an OS-assigned port and reports it for the current launch.
+server:
+  address: 127.0.0.1
+  port: 0
