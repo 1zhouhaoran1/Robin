@@ -1,0 +1,287 @@
+openapi: 3.1.1
+info:
+  title: Robin Local API
+  version: 0.1.0
+  description: |
+    First V0.1 contract for creating and listing tracks in the local library.
+    The CLI launches the service on loopback and uses its assigned port and
+    per-launch token. If the service cannot be reached, the CLI reports the
+    connection failure directly. After a timed-out creation, check the track
+    list before retrying.
+servers:
+  - url: http://127.0.0.1:{port}/api/v1
+    description: Local service. The default port below is for examples.
+    variables:
+      port:
+        default: '8080'
+security:
+  - localBearer: []
+tags:
+  - name: Tracks
+    description: Local music library
+paths:
+  /tracks:
+    post:
+      tags: [Tracks]
+      operationId: createTrack
+      summary: Add a track to the local library
+      description: |
+        Each successful request creates a track with a new ID. The service
+        trims the title and artist and sets its favorite state to false.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTrackRequest'
+            example:
+              title: Midnight Walk
+              artist: North Harbor
+      responses:
+        '201':
+          description: The track was stored and can be returned by the list operation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Track'
+              examples:
+                created:
+                  $ref: '#/components/examples/Track'
+        '400':
+          description: Invalid JSON or invalid track fields.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              example:
+                type: urn:robin:problem:invalid-request
+                title: Invalid request
+                status: 400
+                detail: Check the supplied fields.
+                errors:
+                  - field: title
+                    message: Enter a non-blank title.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags: [Tracks]
+      operationId: listTracks
+      summary: List tracks in the local library
+      description: |
+        Return the selected page in descending creation time, then descending
+        track ID for equal timestamps. The items and total are from the same
+        read snapshot.
+      parameters:
+        - name: limit
+          in: query
+          description: Maximum items to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: offset
+          in: query
+          description: Number of items to skip.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+      responses:
+        '200':
+          description: A page of tracks. An empty library returns an empty items array.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackPage'
+              examples:
+                populated:
+                  value:
+                    items:
+                      - id: b99e8df1-3ba3-4b36-9876-09ae09a36410
+                        title: Midnight Walk
+                        artist: North Harbor
+                        favorite: false
+                        createdAt: '2026-12-01T10:15:00Z'
+                    limit: 50
+                    offset: 0
+                    total: 1
+                empty:
+                  value:
+                    items: []
+                    limit: 50
+                    offset: 0
+                    total: 0
+        '400':
+          description: Invalid pagination.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              example:
+                type: urn:robin:problem:invalid-request
+                title: Invalid request
+                status: 400
+                detail: Check the supplied fields.
+                errors:
+                  - field: limit
+                    message: Choose a value from 1 to 100.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    localBearer:
+      type: http
+      scheme: bearer
+      description: Opaque local API token generated for the current launch.
+  schemas:
+    TrackText:
+      type: string
+      minLength: 1
+      maxLength: 200
+      pattern: '\S'
+    CreateTrackRequest:
+      type: object
+      additionalProperties: false
+      required: [title, artist]
+      properties:
+        title:
+          $ref: '#/components/schemas/TrackText'
+        artist:
+          $ref: '#/components/schemas/TrackText'
+    Track:
+      type: object
+      required: [id, title, artist, favorite, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          $ref: '#/components/schemas/TrackText'
+        artist:
+          $ref: '#/components/schemas/TrackText'
+        favorite:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+          description: Time when the service stored the track, in UTC.
+    TrackPage:
+      type: object
+      required: [items, limit, offset, total]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Track'
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        offset:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        total:
+          type: integer
+          minimum: 0
+          description: Number of tracks in the library before paging.
+    ProblemDetails:
+      type: object
+      description: RFC 9457 problem details for local API errors.
+      required: [type, title, status, detail]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: Stable problem type for client handling.
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+        errors:
+          type: array
+          description: Validation errors whose fields are known.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+                description: Request body property or query parameter name.
+              message:
+                type: string
+  examples:
+    Track:
+      value:
+        id: b99e8df1-3ba3-4b36-9876-09ae09a36410
+        title: Midnight Walk
+        artist: North Harbor
+        favorite: false
+        createdAt: '2026-12-01T10:15:00Z'
+  responses:
+    Unauthorized:
+      description: The local API bearer token is missing or invalid.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+          example: Bearer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:unauthorized
+            title: Unauthorized
+            status: 401
+            detail: Use the token generated for this Robin session.
+    UnsupportedMediaType:
+      description: The track creation request requires application/json.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:unsupported-media-type
+            title: Unsupported media type
+            status: 415
+            detail: Send the request body as application/json.
+    TemporarilyUnavailable:
+      description: The running service cannot access the local library temporarily.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:library-unavailable
+            title: Library unavailable
+            status: 503
+            detail: The local library is temporarily unavailable.
+    InternalError:
+      description: The running service encountered an unexpected error.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:internal-error
+            title: Internal error
+            status: 500
+            detail: Robin could not complete the request.
