@@ -3,7 +3,7 @@ info:
   title: Robin Local API
   version: 0.1.0
   description: |
-    V0.1 contract for tracks and platform sign-in through the local service.
+    V0.1 contract for tracks, platform sign-in, and account playlists through the local service.
     The CLI launches the service on loopback and uses its assigned port and
     per-launch token. If the service cannot be reached, the CLI reports the
     connection failure directly. After a timed-out track creation, check the track
@@ -312,6 +312,66 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
+  /provider-sessions/{id}/playlists:
+    get:
+      tags: [Platform sign-in]
+      operationId: listProviderPlaylists
+      summary: List playlists available to the signed-in account
+      description: |
+        Return the account's available playlists through the authorized local
+        session. Each playlist ID is an opaque identifier scoped to its
+        provider account. Use the ID to select a source for import.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Session ID returned by the local service.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Available playlists. An account with no playlists returns an empty items array.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ProviderSessionCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderPlaylistList'
+              examples:
+                populated:
+                  value:
+                    items:
+                      - id: evening-drive
+                        name: Evening Drive
+                        trackCount: 5
+                      - id: weekend-notes
+                        name: Weekend Notes
+                        trackCount: 5
+                unknownCount:
+                  value:
+                    items:
+                      - id: sunday-mix
+                        name: Sunday Mix
+                        trackCount: null
+                empty:
+                  value:
+                    items: []
+        '400':
+          $ref: '#/components/responses/InvalidProviderRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ProviderSessionNotFound'
+        '409':
+          $ref: '#/components/responses/ProviderSignInRequired'
+        '422':
+          $ref: '#/components/responses/ProviderNotEnabled'
+        '503':
+          $ref: '#/components/responses/PlaylistSourceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     localBearer:
@@ -391,6 +451,33 @@ components:
               const: failed
             qr: false
             pollAfterMs: false
+    ProviderPlaylistList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderPlaylist'
+    ProviderPlaylist:
+      type: object
+      additionalProperties: false
+      required: [id, name, trackCount]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          description: Opaque playlist ID in the current provider account.
+        name:
+          type: string
+          minLength: 1
+          pattern: '\S'
+        trackCount:
+          type: [integer, 'null']
+          minimum: 0
+          description: Number of tracks reported by the provider. Null means the count is unavailable.
     TrackText:
       type: string
       minLength: 1
@@ -495,6 +582,28 @@ components:
         platform: netease
         status: authorized
   responses:
+    ProviderSignInRequired:
+      description: The current provider session requires user sign-in.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:provider-sign-in-required
+            title: Platform sign-in required
+            status: 409
+            detail: Sign in before reading account playlists.
+    PlaylistSourceUnavailable:
+      description: A temporary provider failure prevented the account's playlists from being listed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:playlist-source-unavailable
+            title: Music platform unavailable
+            status: 503
+            detail: Try reading the account playlists again later.
     InvalidProviderRequest:
       description: Malformed JSON, invalid fields, or an invalid path parameter.
       content:
@@ -518,7 +627,7 @@ components:
             status: 404
             detail: Start a new platform sign-in session.
     ProviderNotEnabled:
-      description: The platform is recognized and its sign-in adapter is disabled in this build.
+      description: The platform is recognized and the required adapter is disabled in this build.
       content:
         application/problem+json:
           schema:
