@@ -3,10 +3,10 @@ info:
   title: Robin Local API
   version: 0.1.0
   description: |
-    First V0.1 contract for creating and listing tracks in the local library.
+    V0.1 contract for tracks and platform sign-in through the local service.
     The CLI launches the service on loopback and uses its assigned port and
     per-launch token. If the service cannot be reached, the CLI reports the
-    connection failure directly. After a timed-out creation, check the track
+    connection failure directly. After a timed-out track creation, check the track
     list before retrying.
 servers:
   - url: http://127.0.0.1:{port}/api/v1
@@ -19,6 +19,8 @@ security:
 tags:
   - name: Tracks
     description: Local music library
+  - name: Platform sign-in
+    description: Local sessions and reusable sign-in for music-platform import
 paths:
   /tracks:
     post:
@@ -139,13 +141,256 @@ paths:
           $ref: '#/components/responses/TemporarilyUnavailable'
         '500':
           $ref: '#/components/responses/InternalError'
+  /provider-sessions:
+    post:
+      tags: [Platform sign-in]
+      operationId: startProviderSession
+      summary: Restore a saved sign-in or start QR sign-in
+      description: |
+        Check the chosen platform's saved sign-in. A valid credential creates
+        an authorized session. A missing, expired, or rejected credential
+        starts a QR challenge. If the platform is temporarily unreachable,
+        preserve the saved credential and return 503.
+
+        A successful request creates a new session ID and invalidates the
+        previous session for the same platform. If the request times out,
+        a user-initiated retry can create a replacement session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartProviderSessionRequest'
+            example:
+              platform: netease
+      responses:
+        '201':
+          description: A session using saved sign-in or a new QR challenge.
+          headers:
+            Location:
+              required: true
+              description: Local path for reading the created session.
+              schema:
+                type: string
+                format: uri-reference
+              example: /api/v1/provider-sessions/958f4a2a-e82d-437d-a620-b867738e31a6
+            Cache-Control:
+              $ref: '#/components/headers/ProviderSessionCacheControl'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ProviderSession'
+                  - type: object
+                    properties:
+                      status:
+                        enum: [waiting-for-scan, authorized]
+              examples:
+                newChallenge:
+                  $ref: '#/components/examples/ProviderSessionWaitingForScan'
+                restored:
+                  $ref: '#/components/examples/ProviderSessionAuthorized'
+        '400':
+          $ref: '#/components/responses/InvalidProviderRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/ProviderNotEnabled'
+        '503':
+          $ref: '#/components/responses/ProviderUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /provider-sessions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Session ID returned by the local service.
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Platform sign-in]
+      operationId: getProviderSession
+      summary: Read QR sign-in status
+      description: |
+        The service checks pending challenges within the provider's polling
+        limits. Requests before a check is due return the current snapshot.
+        On a transient provider failure during polling, keep the pending
+        state and delay the next check while the challenge remains valid.
+        A pending challenge past its deadline becomes expired.
+
+        A successful QR confirmation becomes authorized once the service has
+        saved the credential. A pending session that cannot continue becomes
+        failed. Terminal responses omit QR data and polling hints. The
+        latest session can be read until it is replaced, deleted, or the
+        local service exits.
+      responses:
+        '200':
+          description: Current session state.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ProviderSessionCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderSession'
+              examples:
+                waitingForScan:
+                  $ref: '#/components/examples/ProviderSessionWaitingForScan'
+                waitingForConfirmation:
+                  value:
+                    id: 958f4a2a-e82d-437d-a620-b867738e31a6
+                    platform: netease
+                    status: waiting-for-confirmation
+                    qr:
+                      content: https://example.invalid/robin/qr-demo
+                      expiresAt: '2026-12-01T12:01:00Z'
+                    pollAfterMs: 2000
+                authorized:
+                  $ref: '#/components/examples/ProviderSessionAuthorized'
+                expired:
+                  value:
+                    id: 958f4a2a-e82d-437d-a620-b867738e31a6
+                    platform: netease
+                    status: expired
+                failed:
+                  value:
+                    id: 958f4a2a-e82d-437d-a620-b867738e31a6
+                    platform: netease
+                    status: failed
+                    failureCode: credential-store-error
+        '400':
+          $ref: '#/components/responses/InvalidProviderRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/ProviderSessionNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Platform sign-in]
+      operationId: cancelProviderSession
+      summary: End a sign-in session and keep saved credentials
+      description: |
+        End polling and invalidate this session ID. An in-flight check for
+        the invalidated session can no longer save credentials. Keep any
+        credential saved before the session ended.
+      responses:
+        '204':
+          description: The session is absent. Repeating the request is safe.
+        '400':
+          $ref: '#/components/responses/InvalidProviderRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /provider-credentials/{platform}:
+    delete:
+      tags: [Platform sign-in]
+      operationId: clearProviderCredential
+      summary: Clear locally saved sign-in for one platform
+      description: |
+        Delete the platform credential and invalidate its current session
+        and any in-flight sign-in attempt before returning success.
+        Late responses from those attempts cannot restore the credential.
+        The next successful start issues a new QR challenge.
+      parameters:
+        - name: platform
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProviderPlatform'
+      responses:
+        '204':
+          description: The local credential is absent. Repeating the request is safe.
+        '400':
+          $ref: '#/components/responses/InvalidProviderRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     localBearer:
       type: http
       scheme: bearer
       description: Opaque local API token generated for the current launch.
+  headers:
+    ProviderSessionCacheControl:
+      required: true
+      description: Prevent storage of platform sign-in responses.
+      schema:
+        type: string
+        const: no-store
+      example: no-store
   schemas:
+    ProviderPlatform:
+      type: string
+      enum: [netease, qq-music, kugou]
+      description: Recognized platform IDs. The build enables adapters verified for V0.1.
+    StartProviderSessionRequest:
+      type: object
+      additionalProperties: false
+      required: [platform]
+      properties:
+        platform:
+          $ref: '#/components/schemas/ProviderPlatform'
+    ProviderQrChallenge:
+      type: object
+      additionalProperties: false
+      required: [content, expiresAt]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          description: Exact QR payload to encode. Treat this value as sensitive.
+        expiresAt:
+          type: string
+          format: date-time
+          pattern: 'Z$'
+          description: UTC expiry reported or derived by the local service.
+    ProviderSession:
+      type: object
+      additionalProperties: false
+      required: [id, platform, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        platform:
+          $ref: '#/components/schemas/ProviderPlatform'
+        status:
+          type: string
+        qr:
+          $ref: '#/components/schemas/ProviderQrChallenge'
+        pollAfterMs:
+          type: integer
+          minimum: 1
+          description: Wait at least this many milliseconds before polling again.
+        failureCode:
+          type: string
+          enum: [authorization-rejected, provider-error, credential-store-error]
+      oneOf:
+        - required: [qr, pollAfterMs]
+          properties:
+            status:
+              enum: [waiting-for-scan, waiting-for-confirmation]
+            failureCode: false
+        - properties:
+            status:
+              enum: [authorized, expired]
+            qr: false
+            pollAfterMs: false
+            failureCode: false
+        - required: [failureCode]
+          properties:
+            status:
+              const: failed
+            qr: false
+            pollAfterMs: false
     TrackText:
       type: string
       minLength: 1
@@ -235,7 +480,65 @@ components:
         artist: North Harbor
         favorite: false
         createdAt: '2026-12-01T10:15:00Z'
+    ProviderSessionWaitingForScan:
+      value:
+        id: 958f4a2a-e82d-437d-a620-b867738e31a6
+        platform: netease
+        status: waiting-for-scan
+        qr:
+          content: https://example.invalid/robin/qr-demo
+          expiresAt: '2026-12-01T12:01:00Z'
+        pollAfterMs: 2000
+    ProviderSessionAuthorized:
+      value:
+        id: 958f4a2a-e82d-437d-a620-b867738e31a6
+        platform: netease
+        status: authorized
   responses:
+    InvalidProviderRequest:
+      description: Malformed JSON, invalid fields, or an invalid path parameter.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:invalid-request
+            title: Invalid request
+            status: 400
+            detail: Check the requested platform or session ID.
+    ProviderSessionNotFound:
+      description: The ID does not refer to a session in the running service.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:provider-session-not-found
+            title: Sign-in session not found
+            status: 404
+            detail: Start a new platform sign-in session.
+    ProviderNotEnabled:
+      description: The platform is recognized and its sign-in adapter is disabled in this build.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:provider-not-enabled
+            title: Platform sign-in unavailable
+            status: 422
+            detail: Choose a platform enabled in this build.
+    ProviderUnavailable:
+      description: A temporary provider failure prevented sign-in from starting.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:provider-unavailable
+            title: Music platform unavailable
+            status: 503
+            detail: Try starting platform sign-in again later.
     Unauthorized:
       description: The local API bearer token is missing or invalid.
       headers:
@@ -253,7 +556,7 @@ components:
             status: 401
             detail: Use the token generated for this Robin session.
     UnsupportedMediaType:
-      description: The track creation request requires application/json.
+      description: The request body requires application/json.
       content:
         application/problem+json:
           schema:

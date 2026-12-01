@@ -1,6 +1,6 @@
 # Robin V0.1 API
 
-The first local API lets OpenTUI add a track and list saved tracks. The service stores the library on the user's device, and saved tracks are available after restart. [OpenAPI contract](../openapi/robin-v1.yaml)
+The local API lets OpenTUI add tracks, list the local library, and sign in to music platforms. Saved tracks and reusable platform credentials live on the user's device. [OpenAPI contract](../openapi/robin-v1.yaml)
 
 The CLI starts the Kotlin service on `127.0.0.1` and uses the port assigned at launch. Send the local launch token as `Authorization: Bearer <local-token>` with each request.
 
@@ -96,3 +96,80 @@ A request with a blank title returns a field-specific error.
   ]
 }
 ```
+
+## Platform QR sign-in
+
+The TUI uses four local endpoints to sign in to a music platform. Each request uses the same local launch token as the track endpoints.
+
+| Method and path | Success | Behavior |
+| --- | --- | --- |
+| `POST /api/v1/provider-sessions` | `201 Created` | Check saved sign-in or start a QR challenge. |
+| `GET /api/v1/provider-sessions/{id}` | `200 OK` | Read the current sign-in status. |
+| `DELETE /api/v1/provider-sessions/{id}` | `204 No Content` | End the session and keep any credential already saved. |
+| `DELETE /api/v1/provider-credentials/{platform}` | `204 No Content` | Delete the saved credential and invalidate that platform's session. |
+
+### Start and poll
+
+```http
+POST /api/v1/provider-sessions
+Authorization: Bearer <local-token>
+Content-Type: application/json
+```
+
+```json
+{
+  "platform": "netease"
+}
+```
+
+The contract recognizes `netease`, `qq-music`, and `kugou`. The enabled adapters depend on [platform verification](https://github.com/LING71671/Robin/issues/9). This example uses a synthetic QR payload.
+
+```json
+{
+  "id": "958f4a2a-e82d-437d-a620-b867738e31a6",
+  "platform": "netease",
+  "status": "waiting-for-scan",
+  "qr": {
+    "content": "https://example.invalid/robin/qr-demo",
+    "expiresAt": "2026-12-01T12:01:00Z"
+  },
+  "pollAfterMs": 2000
+}
+```
+
+The response's `Location` header gives the session path. A valid saved sign-in returns `authorized` immediately. Missing, expired, or rejected credentials start a QR challenge. A temporary failure while checking saved sign-in returns `503` and preserves the stored credential.
+
+| Status | TUI behavior |
+| --- | --- |
+| `waiting-for-scan` | Render `qr.content` exactly as returned. Wait at least `pollAfterMs` before the next status check. |
+| `waiting-for-confirmation` | Ask the user to confirm in the platform app. Continue polling after the returned interval. |
+| `authorized` | End polling and continue with the signed-in session. |
+| `expired` | End polling and offer a new QR code. |
+| `failed` | End polling and show a message based on `failureCode`. |
+
+The two waiting states include the QR payload, its UTC expiry and the poll delay. Terminal states omit those fields. A failed session supplies `authorization-rejected`, `provider-error`, or `credential-store-error` as its `failureCode`.
+
+The service enforces the poll interval for each session. After a temporary polling failure it keeps the waiting state and increases the delay while the QR code remains valid. Once confirmed, a new sign-in becomes `authorized` after the service saves the credential locally. QR responses use `Cache-Control: no-store`. Keep QR payloads and platform credentials out of logs, screenshots and fixtures. The API gives the TUI the session and challenge fields, while the service handles platform credentials.
+
+### Retry, cancel and clear
+
+- **Retry.** Starting sign-in again creates a new ID on success and invalidates the previous session for that platform. After a timeout on start, a user-initiated retry follows the same rule.
+- **Restart.** Session IDs belong to the running service. After a restart, start sign-in again to check for a saved credential.
+- **Cancel.** Delete the current session ID and stop polling. Credentials already saved remain available for the next sign-in.
+- **Clear saved sign-in.** Delete the local credential for the platform. A successful clear also invalidates the current session and blocks any in-flight attempt from saving a late credential. Next time the user chooses this platform, start a new QR flow.
+
+Both DELETE operations return `204` if the requested local state is already absent. Polling with an unknown or invalidated session ID returns `404`.
+
+### Sign-in errors
+
+| Status | Condition |
+| --- | --- |
+| `400` | Malformed JSON, invalid request fields, or an invalid path parameter. |
+| `401` | Missing or invalid local launch token. |
+| `404` | The session ID is unknown to the running service. |
+| `415` | Start sign-in received an unsupported content type. |
+| `422` | The recognized platform requires an adapter that is disabled in this build. |
+| `503` | The music platform is temporarily unavailable while starting sign-in. |
+| `500` | The local service encountered an unexpected error. |
+
+HTTP errors use `application/problem+json`. An expired or failed sign-in is a session state returned by a successful status read.
