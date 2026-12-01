@@ -1,0 +1,23 @@
+{
+  "name": "robin-cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Robin terminal client built with OpenTUI",
+  "type": "module",
+  "packageManager": "pnpm@12.25.1",
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "scripts": {
+    "start": "bun src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@opentui/core": "^0.9.12"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^5.9.3"
+  }
+}
