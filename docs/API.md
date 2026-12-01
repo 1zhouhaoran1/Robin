@@ -173,3 +173,41 @@ Both DELETE operations return `204` if the requested local state is already abse
 | `500` | The local service encountered an unexpected error. |
 
 HTTP errors use `application/problem+json`. An expired or failed sign-in is a session state returned by a successful status read.
+
+## Account playlists
+
+```http
+GET /api/v1/provider-sessions/958f4a2a-e82d-437d-a620-b867738e31a6/playlists
+Authorization: Bearer <local-token>
+```
+
+Use an authorized platform session. The service returns `200 OK` with `Cache-Control: no-store` and the playlists available to that account.
+
+```json
+{
+  "items": [
+    {
+      "id": "evening-drive",
+      "name": "Evening Drive",
+      "trackCount": 5
+    },
+    {
+      "id": "weekend-notes",
+      "name": "Weekend Notes",
+      "trackCount": 5
+    }
+  ]
+}
+```
+
+Each playlist ID is an opaque identifier in the current provider account. An account with no playlists returns `items: []`. A provider can return `trackCount: null` when the count is unavailable. Use the selected ID as the platform source for import.
+
+| Status | Condition |
+| --- | --- |
+| `400` | The session ID is malformed. |
+| `401` | The local launch token is missing or invalid. |
+| `404` | The session is unknown, including after cancellation, credential clearing, or a service restart. |
+| `409` | The platform requires sign-in. Direct the user to the sign-in flow. |
+| `422` | The required platform adapter is disabled. |
+| `503` | Playlists are temporarily unavailable. Offer to retry. |
+| `500` | The local service encountered an unexpected error. |
