@@ -22,6 +22,52 @@ export interface RequestOptions {
   readonly signal?: AbortSignal;
 }
 
+/** One entry of the `errors` array in a problem response. */
+export interface FieldError {
+  readonly field: string;
+  readonly message: string;
+}
+
+/**
+ * An error answer in the contract's RFC 9457 shape. `type` is the stable
+ * `urn:robin:problem:*` identifier and `errors` names the fields to fix.
+ */
+export class LocalApiProblem extends Error {
+  constructor(
+    readonly type: string,
+    readonly title: string,
+    readonly status: number,
+    readonly detail: string,
+    readonly errors: readonly FieldError[] = [],
+  ) {
+    super(errors.length > 0 ? errors.map((error) => `${error.field}: ${error.message}`).join(" ") : detail);
+    this.name = "LocalApiProblem";
+  }
+
+  fieldError(field: string): string | undefined {
+    return this.errors.find((error) => error.field === field)?.message;
+  }
+}
+
+/** The service could not be reached: it never started, it stopped, or the connection broke. */
+export class LocalServiceUnavailableError extends Error {
+  constructor(message: string, override readonly cause?: unknown) {
+    super(message);
+    this.name = "LocalServiceUnavailableError";
+  }
+}
+
+/** A non-2xx answer that was not a problem document. */
+export class LocalApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: string,
+  ) {
+    super(`The local service answered with HTTP ${status}.`);
+    this.name = "LocalApiError";
+  }
+}
+
 export class LocalApiClient {
   private readonly baseUrl: string;
   private readonly token: string;
@@ -52,15 +98,24 @@ export class LocalApiClient {
       body = JSON.stringify(options.body);
     }
 
-    const response = await fetch(url, {
-      method: options.method ?? "GET",
-      headers,
-      body,
-      signal: options.signal,
-    });
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: options.method ?? "GET",
+        headers,
+        body,
+        signal: options.signal,
+      });
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      throw new LocalServiceUnavailableError("The local service could not be reached.", error);
+    }
 
     if (!response.ok) {
-      throw new LocalApiError(response.status, await response.text());
+      const text = await response.text();
+      const problem = parseProblem(text, response.headers.get("content-type"));
+      if (problem) throw problem;
+      throw new LocalApiError(response.status, text);
     }
 
     if (response.status === 204) {
@@ -71,13 +126,29 @@ export class LocalApiClient {
   }
 }
 
-/** A non-2xx answer from the local service. Mapping to problem details arrives with #8. */
-export class LocalApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly body: string,
-  ) {
-    super(`The local service answered with HTTP ${status}.`);
-    this.name = "LocalApiError";
+function parseProblem(body: string, contentType: string | null): LocalApiProblem | undefined {
+  if (contentType && !contentType.includes("application/problem+json")) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return undefined;
   }
+  if (typeof parsed !== "object" || parsed === null) return undefined;
+  const record = parsed as Record<string, unknown>;
+  if (typeof record.type !== "string" || typeof record.status !== "number") return undefined;
+  const errors = Array.isArray(record.errors)
+    ? record.errors.flatMap((entry) => {
+        if (typeof entry !== "object" || entry === null) return [];
+        const { field, message } = entry as Record<string, unknown>;
+        return typeof field === "string" && typeof message === "string" ? [{ field, message }] : [];
+      })
+    : [];
+  return new LocalApiProblem(
+    record.type,
+    typeof record.title === "string" ? record.title : "Error",
+    record.status,
+    typeof record.detail === "string" ? record.detail : "The local service rejected the request.",
+    errors,
+  );
 }
