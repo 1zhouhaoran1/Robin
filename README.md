@@ -18,3 +18,17 @@ pnpm test
 ```
 
 GitHub Actions runs the same checks on every pull request; see [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+## Running the CLI
+
+Build the service archive first; the client starts it for each launch.
+
+```sh
+./gradlew :server:bootJar
+cd cli
+pnpm start                                     # opens the TUI in an interactive terminal
+pnpm start track list                          # explicit commands print JSON to stdout
+pnpm start track add "Midnight Walk" "North Harbor"
+```
+
+The client finds the archive at `server/build/libs/robin-server.jar`, or where `ROBIN_SERVER_JAR` points. It starts the service with a per-launch token passed over the child's stdin, reads the bound port from a `robin-ready <port>` line on the child's stdout, and stops the service on exit by closing that stdin. The library lives in the user's Robin application-data directory; set `ROBIN_LIBRARY_PATH` to keep it elsewhere.

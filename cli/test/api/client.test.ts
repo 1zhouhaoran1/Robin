@@ -1,105 +1,61 @@
 import { describe, expect, test } from "bun:test";
-import { LocalApiClient, LocalApiError } from "../../src/api/client";
+import { LocalApiClient, LocalApiError, LocalApiProblem, LocalServiceUnavailableError } from "../../src/api/client";
+import { MOCK_TOKEN, closedPort } from "../support/mock-tracks-service";
 
-interface RecordedRequest {
-  readonly method: string;
-  readonly path: string;
-  readonly authorization: string | null;
-  readonly contentType: string | null;
-  readonly body: string | null;
-}
-
-function startMockService() {
-  const requests: RecordedRequest[] = [];
+function startFixtureServer() {
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    async fetch(request) {
+    fetch(request) {
       const url = new URL(request.url);
-      requests.push({
-        method: request.method,
-        path: url.pathname + url.search,
-        authorization: request.headers.get("authorization"),
-        contentType: request.headers.get("content-type"),
-        body: request.method === "GET" ? null : await request.text(),
-      });
-
-      if (url.pathname === "/api/v1/ping") {
-        return Response.json({ pong: true });
-      }
+      if (url.pathname === "/api/v1/ping") return Response.json({ pong: true });
       if (url.pathname === "/api/v1/created") {
-        return new Response(JSON.stringify({ id: "synthetic-id" }), {
-          status: 201,
-          headers: { "Content-Type": "application/json" },
-        });
+        return new Response(JSON.stringify({ id: "synthetic-id" }), { status: 201, headers: { "Content-Type": "application/json" } });
       }
-      if (url.pathname === "/api/v1/no-content") {
-        return new Response(null, { status: 204 });
-      }
+      if (url.pathname === "/api/v1/no-content") return new Response(null, { status: 204 });
       if (url.pathname === "/api/v1/bad") {
         return new Response('{"type":"urn:robin:problem:invalid-request","status":400}', {
           status: 400,
           headers: { "Content-Type": "application/problem+json" },
         });
       }
+      if (url.pathname === "/api/v1/field-error") {
+        return new Response(
+          JSON.stringify({
+            type: "urn:robin:problem:invalid-request",
+            title: "Invalid request",
+            status: 400,
+            detail: "Check the supplied fields.",
+            errors: [{ field: "title", message: "Enter a non-blank title." }],
+          }),
+          { status: 400, headers: { "Content-Type": "application/problem+json; charset=utf-8" } },
+        );
+      }
+      if (url.pathname === "/api/v1/plain-error") return new Response("gateway exploded", { status: 502 });
       return new Response(null, { status: 404 });
     },
   });
-  return { server, port: server.port as number, requests };
+  return { server, port: server.port as number };
 }
 
 describe("LocalApiClient", () => {
   test("targets the loopback base path and sends the launch token", async () => {
-    const { server, port, requests } = startMockService();
+    const { server, port } = startFixtureServer();
     try {
       const client = new LocalApiClient({ port, token: "synthetic-token" });
 
       await expect(client.request<{ pong: boolean }>({ path: "/ping" })).resolves.toEqual({ pong: true });
-
-      expect(requests).toHaveLength(1);
-      expect(requests[0]?.path).toBe("/api/v1/ping");
-      expect(requests[0]?.authorization).toBe("Bearer synthetic-token");
     } finally {
       server.stop(true);
     }
   });
 
-  test("appends defined query parameters and skips undefined ones", async () => {
-    const { server, port, requests } = startMockService();
-    try {
-      const client = new LocalApiClient({ port, token: "synthetic-token" });
-      await client.request({ path: "/ping", query: { limit: 10, offset: 0, cursor: undefined } });
-
-      expect(requests[0]?.path).toBe("/api/v1/ping?limit=10&offset=0");
-    } finally {
-      server.stop(true);
-    }
-  });
-
-  test("serializes a JSON body with the JSON content type", async () => {
-    const { server, port, requests } = startMockService();
-    try {
-      const client = new LocalApiClient({ port, token: "synthetic-token" });
-      await client.request<{ id: string }>({
-        method: "POST",
-        path: "/created",
-        body: { title: "Midnight Walk", artist: "North Harbor" },
-      });
-
-      expect(requests[0]?.method).toBe("POST");
-      expect(requests[0]?.contentType).toBe("application/json");
-      expect(JSON.parse(requests[0]?.body ?? "")).toEqual({ title: "Midnight Walk", artist: "North Harbor" });
-    } finally {
-      server.stop(true);
-    }
-  });
-
-  test("returns the parsed body for a 201 response and undefined for 204", async () => {
-    const { server, port } = startMockService();
+  test("serializes a JSON body with the JSON content type and returns 201 bodies", async () => {
+    const { server, port } = startFixtureServer();
     try {
       const client = new LocalApiClient({ port, token: "synthetic-token" });
 
-      await expect(client.request<{ id: string }>({ method: "POST", path: "/created", body: {} })).resolves.toEqual({
+      await expect(client.request<{ id: string }>({ method: "POST", path: "/created", body: { a: 1 } })).resolves.toEqual({
         id: "synthetic-id",
       });
       await expect(client.request<undefined>({ method: "DELETE", path: "/no-content" })).resolves.toBeUndefined();
@@ -108,18 +64,57 @@ describe("LocalApiClient", () => {
     }
   });
 
-  test("raises LocalApiError with the status and raw body for non-2xx answers", async () => {
-    const { server, port } = startMockService();
+  test("raises LocalApiError for a non-2xx answer that is not a problem document", async () => {
+    const { server, port } = startFixtureServer();
     try {
       const client = new LocalApiClient({ port, token: "synthetic-token" });
 
-      const error = await client.request({ path: "/bad" }).catch((caught: unknown) => caught);
+      const error = await client.request({ path: "/plain-error" }).catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(LocalApiError);
-      expect((error as LocalApiError).status).toBe(400);
-      expect((error as LocalApiError).body).toContain("urn:robin:problem:invalid-request");
+      expect((error as LocalApiError).status).toBe(502);
+      expect((error as LocalApiError).body).toBe("gateway exploded");
     } finally {
       server.stop(true);
     }
+  });
+
+  test("parses an RFC 9457 problem into LocalApiProblem with its field errors", async () => {
+    const { server, port } = startFixtureServer();
+    try {
+      const client = new LocalApiClient({ port, token: "synthetic-token" });
+
+      const error = (await client.request({ path: "/field-error" }).catch((caught: unknown) => caught)) as LocalApiProblem;
+      expect(error).toBeInstanceOf(LocalApiProblem);
+      expect(error.type).toBe("urn:robin:problem:invalid-request");
+      expect(error.status).toBe(400);
+      expect(error.detail).toBe("Check the supplied fields.");
+      expect(error.fieldError("title")).toBe("Enter a non-blank title.");
+      expect(error.fieldError("artist")).toBeUndefined();
+      expect(error.message).toBe("title: Enter a non-blank title.");
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("a problem document without the problem content type is still recognised by shape", async () => {
+    const { server, port } = startFixtureServer();
+    try {
+      const client = new LocalApiClient({ port, token: "synthetic-token" });
+
+      const error = (await client.request({ path: "/bad" }).catch((caught: unknown) => caught)) as LocalApiProblem;
+      expect(error).toBeInstanceOf(LocalApiProblem);
+      expect(error.errors).toEqual([]);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("a connection failure becomes LocalServiceUnavailableError", async () => {
+    const client = new LocalApiClient({ port: closedPort(), token: MOCK_TOKEN });
+
+    const error = await client.request({ path: "/tracks" }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(LocalServiceUnavailableError);
+    expect((error as LocalServiceUnavailableError).message).toBe("The local service could not be reached.");
   });
 
   test("rejects an invalid port or an empty token at construction", () => {

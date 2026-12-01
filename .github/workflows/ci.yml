@@ -58,3 +58,43 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+  e2e:
+    name: CLI against the service (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the service archive
+        run: ./gradlew :server:bootJar
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: cli/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install client dependencies from the lockfile
+        run: pnpm install --frozen-lockfile
+        working-directory: cli
+
+      - name: Run the CLI end to end against the real service
+        run: pnpm run test:e2e
+        working-directory: cli
