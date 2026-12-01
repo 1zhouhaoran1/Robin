@@ -8,10 +8,12 @@
 import { LocalApiClient } from "./api/client";
 import { createTracksApi } from "./api/tracks";
 import { USAGE, parseCommand, runTrackCommand } from "./features/library/library-commands";
+import { NETEASE_COMMANDS, runNetEase } from "./features/platform-sign-in/netease-command";
 import { LocalServiceError, startLocalService, type LocalService } from "./runtime/local-service";
 import { runTui } from "./tui/app";
 
 const VERSION = "0.1.0";
+const CLI_USAGE = USAGE + "\n" + NETEASE_COMMANDS;
 
 async function main(args: readonly string[]): Promise<number> {
   const option = args[0];
@@ -20,19 +22,21 @@ async function main(args: readonly string[]): Promise<number> {
     return 0;
   }
   if (option === "--help" || option === "-h") {
-    process.stdout.write(`${USAGE}\n`);
+    process.stdout.write(`${CLI_USAGE}\n`);
     return 0;
   }
+
+  if (option === "netease") return await runNetEase(args.slice(1));
 
   const interactive = args.length === 0 && process.stdin.isTTY === true && process.stdout.isTTY === true;
   const parsed = args.length === 0 ? null : parseCommand(args);
   if (parsed !== null && parsed.kind === "usage-error") {
-    process.stderr.write(`robin: ${parsed.message}\n\n${USAGE}\n`);
+    process.stderr.write(`robin: ${parsed.message}\n\n${CLI_USAGE}\n`);
     return 2;
   }
   const command = parsed;
   if (!interactive && command === null) {
-    process.stderr.write(`${USAGE}\n`);
+    process.stderr.write(`${CLI_USAGE}\n`);
     return 2;
   }
 
@@ -54,7 +58,7 @@ async function main(args: readonly string[]): Promise<number> {
       return 0;
     }
     if (command === null) {
-      process.stderr.write(`${USAGE}\n`);
+      process.stderr.write(`${CLI_USAGE}\n`);
       return 2;
     }
     return await runTrackCommand(command, api, {

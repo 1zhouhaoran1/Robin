@@ -32,3 +32,22 @@ pnpm start track add "Midnight Walk" "North Harbor"
 ```
 
 The client finds the archive at `server/build/libs/robin-server.jar`, or where `ROBIN_SERVER_JAR` points. It starts the service with a per-launch token passed over the child's stdin, reads the bound port from a `robin-ready <port>` line on the child's stdout, and stops the service on exit by closing that stdin. The library lives in the user's Robin application-data directory; set `ROBIN_LIBRARY_PATH` to keep it elsewhere.
+
+### NetEase Cloud Music
+
+Run these commands from `cli/` after building the service archive.
+
+```sh
+pnpm start netease playlists
+pnpm start netease tracks 123456
+pnpm start netease logout
+```
+
+Scan the QR code in the terminal with the NetEase Cloud Music app and confirm
+the sign-in on your phone. Use an ID from the playlist list in place of the
+example ID. The CLI prints playlist data as JSON. An incomplete track read
+prints a warning and exits with status 1.
+
+On Windows, Robin protects the saved sign-in with the current user's DPAPI
+key and restores it after restart. Other platforms keep sign-in in the
+running service's memory. `logout` clears Robin's saved sign-in.

@@ -211,3 +211,30 @@ Each playlist ID is an opaque identifier in the current provider account. An acc
 | `422` | The required platform adapter is disabled. |
 | `503` | Playlists are temporarily unavailable. Offer to retry. |
 | `500` | The local service encountered an unexpected error. |
+
+## Ordered provider playlist tracks
+
+Use a playlist ID from the authorized account's playlist list. The service reads
+the provider's track list in order and checks the count and order before marking
+the result complete.
+
+```http
+GET /api/v1/provider-sessions/958f4a2a-e82d-437d-a620-b867738e31a6/playlists/123456/tracks
+Authorization: Bearer <local-token>
+```
+
+The response includes the ordered `items` array, the provider's `total`
+track count, `complete`, and a nullable `warning`. Every track includes
+the provider ID, title, artist names, nullable album, and nullable duration in
+milliseconds. Repeated entries appear in their original positions.
+
+If a page fails, a track is unavailable, or the provider changes the playlist
+during the read, the service returns `complete: false` and a warning. The
+returned items are the entries read in order before the failure, or the original
+snapshot if only the final check failed. Refresh the playlist and retry before
+using an incomplete result.
+
+Responses use `Cache-Control: no-store`. The route returns `404` for an
+unknown session or a playlist outside the signed-in account's list,
+`409` when sign-in is required, and `503` when the service cannot load
+the account list or initial playlist details.

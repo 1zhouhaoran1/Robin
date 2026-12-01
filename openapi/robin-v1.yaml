@@ -372,6 +372,54 @@ paths:
           $ref: '#/components/responses/PlaylistSourceUnavailable'
         '500':
           $ref: '#/components/responses/InternalError'
+  /provider-sessions/{id}/playlists/{playlistId}/tracks:
+    get:
+      tags: [Platform sign-in]
+      operationId: readProviderPlaylistTracks
+      summary: Read an account playlist in provider order
+      description: |
+        Return the selected playlist's tracks in provider order. A partial result
+        includes a warning and any entries already read in order.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: playlistId
+          in: path
+          required: true
+          description: A playlist ID returned by the authorized session's playlist list.
+          schema:
+            type: string
+            minLength: 1
+      responses:
+        '200':
+          description: Ordered tracks with completeness status.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/ProviderSessionCacheControl'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderPlaylistTracks'
+        '400':
+          $ref: '#/components/responses/InvalidProviderRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The authorized session or selected playlist was not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          $ref: '#/components/responses/ProviderSignInRequired'
+        '503':
+          $ref: '#/components/responses/PlaylistSourceUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     localBearer:
@@ -478,6 +526,64 @@ components:
           type: [integer, 'null']
           minimum: 0
           description: Number of tracks reported by the provider. Null means the count is unavailable.
+    ProviderPlaylistTracks:
+      type: object
+      additionalProperties: false
+      required: [items, total, complete, warning]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderPlaylistTrack'
+        total:
+          type: integer
+          minimum: 0
+          description: Track count reported by the playlist provider.
+        complete:
+          type: boolean
+          description: All reported positions were read and the provider order was verified.
+        warning:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [count-mismatch, page-unavailable, track-unavailable, playlist-unconfirmed, playlist-changed]
+            message:
+              type: string
+      oneOf:
+        - properties:
+            complete:
+              const: true
+            warning:
+              const: null
+        - properties:
+            complete:
+              const: false
+            warning:
+              type: object
+    ProviderPlaylistTrack:
+      type: object
+      additionalProperties: false
+      required: [id, title, artists, album, durationMs]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          minLength: 1
+        artists:
+          type: array
+          items:
+            type: string
+            minLength: 1
+        album:
+          type: [string, 'null']
+        durationMs:
+          type: [integer, 'null']
+          minimum: 0
     TrackText:
       type: string
       minLength: 1
