@@ -16,7 +16,7 @@ The live playlist contained 58 distinct track identity pairs. A separate synthet
 
 QQMusicApi’s `get_detail` takes a 1-based request page. The fixture records request pages 1–6, which correspond to display indices 0–5. The wrapper computes `song_begin = (page - 1) * num`. With `num=10`, the six offsets are 0, 10, 20, 30, 40, 50. Calling `page=0` would produce `song_begin=-10`. [Pinned request implementation](https://github.com/L-1124/QQMusicApi/blob/76c79f1438cc8d87b4d42d2bafcdef9fd8c50ec0/qqmusic_api/modules/songlist.py#L36-L75)
 
-These field names apply to the QQMusicApi playlist-detail read. The fixture uses a Boolean continuation flag and replaces each track with a fixture-local label. [Pinned response model](https://github.com/L-1124/QQMusicApi/blob/76c79f1438cc8d87b4d42d2bafcdef9fd8c50ec0/qqmusic_api/models/songlist.py#L48-L55)
+These field names apply to the QQMusicApi playlist-detail read. The fixture uses a Boolean continuation flag and replaces each track with a fixture-local label. [Pinned response model](https://github.com/L-1124/QQMusicApi/blob/76c79f1438cc8d87b4d42d2bafcdef9fd8c50ec0/qqmusic_api/models/songlist.py#L54-L58)
 
 | Meaning | Upstream response | QQMusicApi wrapper | Sanitized fixture |
 |---|---|---|---|
@@ -28,7 +28,7 @@ These field names apply to the QQMusicApi playlist-detail read. The fixture uses
 
 For each successful page, check that its request number and offset follow the previous page, the reported total stays stable, and the returned entries cover the expected positions. Append entries in page and track order, retaining every occurrence. A track repeated across a boundary is valid. A page or offset processed twice leaves the read unverified.
 
-Continue while `hasmore` is true. Accept the read as complete only when the final response explicitly clears `hasmore`, every expected page is accounted for, and the accumulated entry count equals the reported total. Surface a partial-result warning for a failed, missing, repeated, or inconsistent page, including a changed total, a continuation flag inconsistent with the remaining count, or a count mismatch. Include the affected page and the received and expected counts when available. These are checks for the downstream import flow. [Issue #14](https://github.com/LING71671/Robin/issues/14)
+The pinned wrapper defaults a missing `hasmore` to `0`. Preserve whether the field was present when decoding the provider response. Continue when an explicit `hasmore` indicates more pages. Accept the read as complete only when the final response explicitly returns `hasmore=0`, every expected page is accounted for, and the accumulated entry count equals the reported total. Surface a partial-result warning for a failed, missing, repeated, or inconsistent page, including a missing continuation flag, a flag inconsistent with the remaining count, a changed total, or a count mismatch. Include the affected page and the received and expected counts when available. These are checks for the downstream import flow. [Issue #14](https://github.com/LING71671/Robin/issues/14)
 
 ## Verification environment
 
