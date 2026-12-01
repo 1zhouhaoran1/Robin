@@ -21,6 +21,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler
 import org.springframework.web.servlet.resource.NoResourceFoundException
+import tools.jackson.databind.exc.MismatchedInputException
 import tools.jackson.databind.exc.UnrecognizedPropertyException
 
 /** One entry of the `errors` array in a problem response: the offending field and how to fix it. */
@@ -53,11 +54,17 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
         status: HttpStatusCode,
         request: WebRequest,
     ): ResponseEntity<Any> {
-        val unknownField = (ex.cause as? UnrecognizedPropertyException)?.propertyName
-        return if (unknownField != null) {
+        val fieldError = when (val cause = ex.cause) {
+            is UnrecognizedPropertyException -> FieldValidationError(cause.propertyName, "Remove this unknown field.")
+            is MismatchedInputException -> cause.path.lastOrNull()?.propertyName
+                ?.takeIf { cause.targetType == String::class.java }
+                ?.let { FieldValidationError(it, "Enter a text value.") }
+            else -> null
+        }
+        return if (fieldError != null) {
             problem(
                 HttpStatus.BAD_REQUEST, ProblemTypes.INVALID_REQUEST, "Invalid request", "Check the supplied fields.",
-                listOf(FieldValidationError(unknownField, "Remove this unknown field.")),
+                listOf(fieldError),
             )
         } else {
             problem(HttpStatus.BAD_REQUEST, ProblemTypes.INVALID_REQUEST, "Invalid request", "The request body must be valid JSON.")

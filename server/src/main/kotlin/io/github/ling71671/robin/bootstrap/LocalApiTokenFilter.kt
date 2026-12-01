@@ -1,5 +1,6 @@
 package io.github.ling71671.robin.bootstrap
 
+import io.github.ling71671.robin.http.ProblemTypes
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -11,6 +12,8 @@ import org.springframework.http.MediaType
 import org.springframework.http.ProblemDetail
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
+import org.springframework.web.util.ServletRequestPathUtils
+import org.springframework.web.util.pattern.PathPatternParser
 import tools.jackson.databind.json.JsonMapper
 
 /**
@@ -27,6 +30,8 @@ class LocalApiTokenFilter(
     private val jsonMapper: JsonMapper,
 ) : OncePerRequestFilter() {
 
+    private val apiPath = PathPatternParser.defaultInstance.parse("/api/**")
+
     override fun initFilterBean() {
         if (configuredToken.isBlank()) {
             throw IllegalStateException(
@@ -36,8 +41,9 @@ class LocalApiTokenFilter(
     }
 
     override fun shouldNotFilter(request: HttpServletRequest): Boolean {
-        val path = request.requestURI.substring(request.contextPath.length)
-        return !path.startsWith("/api/")
+        // Match the same parsed path Spring MVC uses for controller routing.
+        val path = ServletRequestPathUtils.parse(request).pathWithinApplication()
+        return !apiPath.matches(path)
     }
 
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
@@ -68,7 +74,7 @@ class LocalApiTokenFilter(
         HttpStatus.UNAUTHORIZED,
         "Use the token generated for this Robin session.",
     ).apply {
-        type = java.net.URI.create("urn:robin:problem:unauthorized")
+        type = java.net.URI.create(ProblemTypes.UNAUTHORIZED)
         title = "Unauthorized"
     }
 }

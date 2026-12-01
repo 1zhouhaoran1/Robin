@@ -1,7 +1,11 @@
 package io.github.ling71671.robin.tracks
 
-import jakarta.validation.constraints.NotBlank
-import jakarta.validation.constraints.Size
+import jakarta.validation.constraints.NotNull
+import jakarta.validation.constraints.Pattern
+import org.hibernate.validator.constraints.CodePointLength
+
+// Match Kotlin's trim rules so a validated field cannot become empty when stored.
+private const val NON_BLANK = "(?s).*[^\\p{javaWhitespace}\\p{javaSpaceChar}].*"
 
 /**
  * Body of `POST /api/v1/tracks`.
@@ -11,11 +15,13 @@ import jakarta.validation.constraints.Size
  * reported as a field error instead of a malformed body.
  */
 data class CreateTrackRequest(
-    @field:NotBlank(message = "Enter a non-blank title.")
-    @field:Size(max = 200, message = "Use at most 200 characters.")
+    @field:NotNull(message = "Enter a non-blank title.")
+    @field:Pattern(regexp = NON_BLANK, message = "Enter a non-blank title.")
+    @field:CodePointLength(max = 200, message = "Use at most 200 characters.")
     val title: String?,
 
-    @field:NotBlank(message = "Enter a non-blank artist.")
-    @field:Size(max = 200, message = "Use at most 200 characters.")
+    @field:NotNull(message = "Enter a non-blank artist.")
+    @field:Pattern(regexp = NON_BLANK, message = "Enter a non-blank artist.")
+    @field:CodePointLength(max = 200, message = "Use at most 200 characters.")
     val artist: String?,
 )

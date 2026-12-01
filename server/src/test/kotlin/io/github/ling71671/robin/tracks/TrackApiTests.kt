@@ -118,6 +118,38 @@ class TrackApiTests {
     }
 
     @Test
+    fun `track text length is measured in Unicode code points`() {
+        val title = String(Character.toChars(0x20000)).repeat(200)
+        val accepted = api.post("/tracks", """{"title":"$title","artist":"North Harbor"}""")
+        val rejected = api.post("/tracks", """{"title":"${title}x","artist":"North Harbor"}""")
+
+        assertEquals(201, accepted.status)
+        assertEquals(title, accepted.json["title"].asString())
+        assertEquals(400, rejected.status)
+        assertEquals("title", rejected.json["errors"][0]["field"].asString())
+    }
+
+    @Test
+    fun `track text must remain non-blank after trimming`() {
+        val response = api.post("/tracks", """{"title":"\u00a0","artist":"North Harbor"}""")
+
+        assertEquals(400, response.status)
+        assertEquals("title", response.json["errors"][0]["field"].asString())
+    }
+
+    @Test
+    fun `non-string track fields are rejected and named`() {
+        for (body in listOf("""{"title":123,"artist":"North Harbor"}""", """{"title":true,"artist":"North Harbor"}""")) {
+            val response = api.post("/tracks", body)
+
+            assertProblem(response, 400, "urn:robin:problem:invalid-request", "Check the supplied fields.")
+            assertEquals("title", response.json["errors"][0]["field"].asString())
+            assertEquals("Enter a text value.", response.json["errors"][0]["message"].asString())
+        }
+        assertEquals(0, api.get("/tracks").json["total"].asInt())
+    }
+
+    @Test
     fun `a missing or null field is reported as a field error`() {
         val missing = api.post("/tracks", """{"title":"Midnight Walk"}""")
         val nullArtist = api.post("/tracks", """{"title":"Midnight Walk","artist":null}""")
@@ -229,6 +261,16 @@ class TrackApiTests {
         assertEquals(400, negative.status)
         assertEquals("offset", negative.json["errors"][0]["field"].asString())
         assertEquals("Choose a value of 0 or more.", negative.json["errors"][0]["message"].asString())
+    }
+
+    @Test
+    fun `supplied pagination values must be decimal integers`() {
+        for ((field, value) in listOf("limit" to "", "offset" to "", "limit" to "0x10")) {
+            val response = api.get("/tracks?$field=$value")
+
+            assertProblem(response, 400, "urn:robin:problem:invalid-request", "Check the supplied fields.")
+            assertEquals(field, response.json["errors"][0]["field"].asString())
+        }
     }
 
     // --- local API token ---
