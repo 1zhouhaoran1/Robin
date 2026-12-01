@@ -2,9 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
 import { InputRenderable, type Renderable } from "@opentui/core";
 import { LocalApiClient } from "../../src/api/client";
-import { createTracksApi } from "../../src/api/tracks";
+import { createTracksApi, type TrackPage } from "../../src/api/tracks";
 import { mountLibraryApp } from "../../src/tui/app";
 import { MOCK_TOKEN, startMockTracksService, type MockTracksService } from "../support/mock-tracks-service";
+import { waitForLibrary } from "../support/wait-for-library";
 
 /**
  * Drives the real OpenTUI screen through the test renderer: keys are pressed, frames are
@@ -36,7 +37,7 @@ async function mountApp() {
 
 /** Waits until the controller is idle and the renderer has produced a frame for it. */
 async function settle(app: ReturnType<typeof mountLibraryApp>): Promise<void> {
-  await setup.waitFor(() => !app.controller.snapshot.loading);
+  await waitForLibrary(app.controller);
   await setup.flush();
 }
 
@@ -66,6 +67,22 @@ function input(id: string): InputRenderable {
 }
 
 describe("library screen", () => {
+  test("a pending load can finish after the renderer closes", async () => {
+    setup = await createTestRenderer({ width: 80, height: 20 });
+    const response = Promise.withResolvers<TrackPage>();
+    const app = mountLibraryApp(setup.renderer, {
+      listTracks: () => response.promise,
+      createTrack: async () => { throw new Error("Unexpected createTrack call"); },
+    });
+
+    await setup.dispose();
+    response.resolve({ items: [], total: 0, limit: 50, offset: 0 });
+    await Bun.sleep(0);
+
+    expect(app.controller.snapshot.loading).toBe(false);
+    app.destroy();
+  });
+
   test("shows the saved tracks newest first with the total", async () => {
     const { app } = await mountApp();
     await app.controller.addTrack({ title: "Midnight Walk", artist: "North Harbor" });
@@ -192,14 +209,12 @@ describe("library screen", () => {
     service.stop();
 
     await setup.mockInput.pressKey("r");
-    await setup.waitFor(() => app.controller.snapshot.problem !== null);
-    await setup.flush();
+    await settle(app);
     expect(frame()).toContain("Robin's local service is not responding.");
 
     service = startMockTracksService(port);
     await setup.mockInput.pressKey("r");
-    await setup.waitFor(() => app.controller.snapshot.problem === null && !app.controller.snapshot.loading);
-    await setup.flush();
+    await settle(app);
     expect(frame()).not.toContain("not responding");
   });
 });

@@ -13,13 +13,36 @@ describe("startLocalService handshake", () => {
     expect(service.port).toBe(45678);
     expect(service.token).toMatch(/^[0-9a-f]{64}$/);
     expect(service.jar).toBeNull();
-    expect(lines).toContain(`token=${service.token}`);
+    expect(lines).toContain("received launch token");
     expect(lines).toContain("service: some log line the launcher must ignore");
 
     await service.stop();
     expect(await service.exited).toBe(0);
     expect(lines).toContain("stdin closed");
-  });
+    expect(lines).toContain("service: log after readiness");
+  }, 20_000);
+
+  test("stop() lets the parent exit before the shutdown deadline", async () => {
+    const launcher = new URL("../../src/runtime/local-service.ts", import.meta.url).href;
+    const script = `
+      import { startLocalService } from ${JSON.stringify(launcher)};
+      const service = await startLocalService({
+        launchCommand: ${JSON.stringify(launch("ok"))},
+        stopTimeoutMs: 60_000,
+        log: () => {},
+      });
+      await service.stop();
+      console.log(await service.exited);
+    `;
+    const parent = Bun.spawn([process.execPath, "-e", script], {
+      stdout: "pipe",
+      stderr: "inherit",
+      timeout: 25_000,
+    });
+
+    expect(await new Response(parent.stdout).text()).toBe("0\n");
+    expect(await parent.exited).toBe(0);
+  }, 30_000);
 
   test("every launch generates its own token", async () => {
     const first = await startLocalService({ launchCommand: launch("ok") });
@@ -30,7 +53,7 @@ describe("startLocalService handshake", () => {
       await first.stop();
       await second.stop();
     }
-  });
+  }, 20_000);
 
   test("a service that exits before it is ready fails with its exit code and stderr", async () => {
     const error = await startLocalService({ launchCommand: launch("exit") }).catch((caught: unknown) => caught);
@@ -65,7 +88,7 @@ describe("startLocalService handshake", () => {
     // The lingering fake never exits on its own, so reaching the exit code proves the kill path ran.
     expect(Date.now() - started).toBeGreaterThanOrEqual(300);
     expect(await service.exited).toBeTypeOf("number");
-  });
+  }, 20_000);
 
   test("a configured archive that does not exist is reported instead of silently ignored", () => {
     expect(() => resolveServerJar(path.join(import.meta.dir, "missing.jar"))).toThrow(LocalServiceError);

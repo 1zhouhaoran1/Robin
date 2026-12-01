@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { LocalApiClient, LocalServiceUnavailableError } from "../../src/api/client";
-import { createTracksApi } from "../../src/api/tracks";
+import { createTracksApi, type TrackPage } from "../../src/api/tracks";
 import { LibraryController, describeError } from "../../src/features/library/library-state";
 import { MOCK_TOKEN, closedPort, startMockTracksService } from "../support/mock-tracks-service";
 
@@ -41,6 +41,30 @@ describe("LibraryController", () => {
     } finally {
       service.stop();
     }
+  });
+
+  test("a slow, older refresh cannot overwrite the list after adding a track", async () => {
+    const track = {
+      id: "track-1",
+      title: "Midnight Walk",
+      artist: "North Harbor",
+      favorite: false,
+      createdAt: "2026-01-01T00:00:00Z",
+    };
+    const oldPage = Promise.withResolvers<TrackPage>();
+    let nextPage = oldPage.promise;
+    const controller = new LibraryController({
+      createTrack: async () => track,
+      listTracks: () => nextPage,
+    });
+    const olderRefresh = controller.refresh();
+    nextPage = Promise.resolve({ items: [track], total: 1, limit: 50, offset: 0 });
+    await controller.addTrack({ title: track.title, artist: track.artist });
+
+    oldPage.resolve({ items: [], total: 0, limit: 50, offset: 0 });
+    await olderRefresh;
+    expect(controller.snapshot.tracks).toEqual([track]);
+    expect(controller.snapshot.total).toBe(1);
   });
 
   test("a field error from the service names the field to fix", async () => {

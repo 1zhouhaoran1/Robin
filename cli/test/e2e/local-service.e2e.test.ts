@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { createTestRenderer } from "@opentui/core/testing";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { LocalApiClient, LocalApiProblem } from "../../src/api/client";
 import { createTracksApi } from "../../src/api/tracks";
 import { resolveServerJar, startLocalService } from "../../src/runtime/local-service";
+import { mountLibraryApp } from "../../src/tui/app";
+import { waitForLibrary } from "../support/wait-for-library";
 
 /**
  * Launches the real Kotlin archive through the handshake, exactly as `robin` does.
@@ -15,28 +18,51 @@ const jar = resolveServerJar();
 
 describe.skipIf(jar === null)("local service, end to end", () => {
   test(
-    "the CLI creates a track, restarts the service and lists the same track again",
+    "the CLI saves a track and the TUI shows it after restarting the service",
     async () => {
       const previousLibrary = process.env.ROBIN_LIBRARY_PATH;
       const directory = mkdtempSync(path.join(tmpdir(), "robin-e2e-"));
       process.env.ROBIN_LIBRARY_PATH = path.join(directory, "robin.db");
       try {
-        const first = await startLocalService();
-        const created = await createTracksApi(new LocalApiClient({ port: first.port, token: first.token })).createTrack({
-          title: "Midnight Walk",
-          artist: "North Harbor",
+        const cli = path.join(import.meta.dir, "../../src/main.ts");
+        const command = Bun.spawn([process.execPath, cli, "track", "add", "Midnight Walk", "--help"], {
+          env: process.env,
+          stdout: "pipe",
+          stderr: "pipe",
+          timeout: 45_000,
         });
-        await first.stop();
-        expect(await first.exited).toBe(0);
+        const [stdout, stderr, exitCode] = await Promise.all([
+          new Response(command.stdout).text(),
+          new Response(command.stderr).text(),
+          command.exited,
+        ]);
+        if (exitCode !== 0) throw new Error(`track add exited with ${exitCode}: ${stderr}`);
+        const created = JSON.parse(stdout);
+        expect(created).toMatchObject({ title: "Midnight Walk", artist: "--help" });
 
-        const second = await startLocalService();
+        const service = await startLocalService();
         try {
-          expect(second.token).not.toBe(first.token);
-          const page = await createTracksApi(new LocalApiClient({ port: second.port, token: second.token })).listTracks();
-          expect(page.total).toBe(1);
-          expect(page.items[0]).toEqual(created);
+          const setup = await createTestRenderer({ width: 80, height: 20 });
+          const tracks = createTracksApi(new LocalApiClient({ port: service.port, token: service.token }));
+          const app = mountLibraryApp(setup.renderer, tracks);
+          try {
+            await waitForLibrary(app.controller);
+            await setup.flush();
+            expect(app.controller.snapshot.tracks).toEqual([created]);
+            expect(setup.captureCharFrame()).toContain("Midnight Walk");
+
+            await service.stop();
+            expect(await service.exited).toBe(0);
+            await setup.mockInput.pressKey("r");
+            await waitForLibrary(app.controller);
+            await setup.flush();
+            expect(setup.captureCharFrame()).toContain("Robin's local service is not responding.");
+          } finally {
+            app.destroy();
+            await setup.dispose();
+          }
         } finally {
-          await second.stop();
+          await service.stop();
         }
       } finally {
         if (previousLibrary === undefined) delete process.env.ROBIN_LIBRARY_PATH;

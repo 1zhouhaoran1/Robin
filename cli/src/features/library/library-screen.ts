@@ -94,6 +94,7 @@ export function createLibraryScreen(
   root.add(help);
 
   function render(snapshot: LibrarySnapshot): void {
+    if (root.isDestroyed || renderer.isDestroyed) return;
     heading.content = snapshot.total === 0 ? "Library - no tracks yet" : `Library - ${snapshot.total} track${snapshot.total === 1 ? "" : "s"}`;
     list.options = snapshot.tracks.map((track) => ({ name: track.title, description: track.artist, value: track }));
     if (snapshot.loading) {
@@ -117,6 +118,7 @@ export function createLibraryScreen(
     submitting = true;
     try {
       const result = await controller.addTrack({ title: titleInput.value, artist: artistInput.value });
+      if (root.isDestroyed || renderer.isDestroyed) return;
       if (result.ok) {
         titleInput.value = "";
         artistInput.value = "";
@@ -182,7 +184,7 @@ export function createLibraryScreen(
     destroy() {
       unsubscribe();
       renderer.keyInput.off("keypress", onKeypress);
-      root.destroy();
+      root.destroyRecursively();
     },
   };
 }

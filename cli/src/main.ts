@@ -14,11 +14,12 @@ import { runTui } from "./tui/app";
 const VERSION = "0.1.0";
 
 async function main(args: readonly string[]): Promise<number> {
-  if (args.includes("--version") || args.includes("-v")) {
+  const option = args[0];
+  if (option === "--version" || option === "-v") {
     process.stdout.write(`robin ${VERSION}\n`);
     return 0;
   }
-  if (args.includes("--help") || args.includes("-h")) {
+  if (option === "--help" || option === "-h") {
     process.stdout.write(`${USAGE}\n`);
     return 0;
   }

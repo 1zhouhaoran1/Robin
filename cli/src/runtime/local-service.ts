@@ -124,12 +124,13 @@ export async function startLocalService(options: StartLocalServiceOptions = {}):
     jar,
     exited,
     async stop() {
-      if (child.exitCode !== null) return;
+      if (child.exitCode !== null || child.signalCode !== null) return;
       child.stdin.end();
-      const ended = await Promise.race([exited.then(() => true), Bun.sleep(options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS).then(() => false)]);
-      if (!ended) {
-        child.kill();
+      const timer = setTimeout(() => child.kill("SIGKILL"), options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS);
+      try {
         await exited;
+      } finally {
+        clearTimeout(timer);
       }
     },
   };
@@ -172,12 +173,15 @@ async function waitForReady(
 
     void (async () => {
       for await (const line of readLines(stdout)) {
-        if (line.startsWith(READY_PREFIX)) {
-          const value = Number.parseInt(line.slice(READY_PREFIX.length).trim(), 10);
-          if (Number.isInteger(value) && value > 0 && value <= 65_535) {
-            return finish(() => resolve(value));
+        if (!settled && line.startsWith(READY_PREFIX)) {
+          const port = line.slice(READY_PREFIX.length).trim();
+          const value = Number(port);
+          if (/^\d+$/.test(port) && value > 0 && value <= 65_535) {
+            finish(() => resolve(value));
+          } else {
+            finish(() => reject(new LocalServiceError(`The local service reported an invalid port: "${line}".`)));
           }
-          return finish(() => reject(new LocalServiceError(`The local service reported an invalid port: "${line}".`)));
+          continue;
         }
         if (line.length > 0) log(`service: ${line}`);
       }

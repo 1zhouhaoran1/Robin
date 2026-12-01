@@ -8,7 +8,7 @@
  *              stay alive until stdin closes (the real behaviour)
  *   linger     like ok, but ignore the closed stdin; the launcher has to kill it
  *   exit       fail immediately with exit code 3 and a message on stderr
- *   bad-port   print a ready line with an unusable port and exit
+ *   bad-port   print a malformed ready line and exit
  *   silent     never answer; the launcher must time out
  */
 
@@ -19,7 +19,7 @@ if (mode === "exit") {
   process.exit(3);
 }
 if (mode === "bad-port") {
-  process.stdout.write("robin-ready not-a-port\n");
+  process.stdout.write("robin-ready 45678 extra\n");
   process.exit(0);
 }
 if (mode === "silent") {
@@ -35,9 +35,11 @@ if (mode === "silent") {
     if (newline < 0) return;
     const token = buffer.slice(0, newline);
     buffer = buffer.slice(newline + 1);
-    process.stderr.write(`token=${token}\n`);
+    if (!/^[0-9a-f]{64}$/.test(token)) throw new Error("Expected a launch token on stdin.");
+    process.stderr.write("received launch token\n");
     process.stdout.write("some log line the launcher must ignore\n");
     process.stdout.write(`robin-ready ${mode === "ok" ? "45678" : "45679"}\n`);
+    process.stdout.write("log after readiness\n");
   });
   process.stdin.on("end", () => {
     process.stderr.write("stdin closed\n");

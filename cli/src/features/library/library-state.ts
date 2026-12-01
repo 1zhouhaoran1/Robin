@@ -25,6 +25,7 @@ const EMPTY: LibrarySnapshot = { tracks: [], total: 0, loading: false, problem: 
  */
 export class LibraryController {
   private state: LibrarySnapshot = EMPTY;
+  private refreshId = 0;
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly tracks: TracksApi, onChange?: () => void) {
@@ -47,12 +48,17 @@ export class LibraryController {
   }
 
   async refresh(): Promise<void> {
+    const refreshId = ++this.refreshId;
     this.set({ loading: true, problem: null });
     try {
       const page = await this.tracks.listTracks();
-      this.set({ tracks: page.items, total: page.total, loading: false });
+      if (refreshId === this.refreshId) {
+        this.set({ tracks: page.items, total: page.total, loading: false });
+      }
     } catch (error) {
-      this.set({ loading: false, problem: describeError(error) });
+      if (refreshId === this.refreshId) {
+        this.set({ loading: false, problem: describeError(error) });
+      }
     }
   }
 
