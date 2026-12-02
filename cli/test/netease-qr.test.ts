@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import QRCode from "qrcode";
-import { renderTerminalQr } from "../src/features/platform-sign-in/netease-command.ts";
+import { renderTerminalQr } from "../src/features/platform-sign-in/terminal-qr";
 
 const qrText = "https://example.invalid/synthetic";
 const expectedWidth = QRCode.create(qrText, { errorCorrectionLevel: "M" }).modules.size + 8;
