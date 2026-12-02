@@ -46,7 +46,7 @@ Authorization: Bearer <local-token>
 | --- | --- | --- |
 | `limit` | 50 | Maximum number of tracks to return, from 1 to 100. |
 | `offset` | 0 | Number of tracks to skip. |
-| `q` | none | Search text matched against title and artist, case-insensitively, as a substring. Runs of whitespace count as one space on both sides. At most 200 characters and at least one non-whitespace character. |
+| `q` | none | Search text matched against title and artist, case-insensitively, as a substring. Runs of whitespace, including full-width and nonbreaking spaces, count as one space on both sides. At most 200 characters and at least one non-whitespace character. |
 
 The service returns `200 OK`, with newest tracks first. For tracks with the same timestamp, it sorts by descending ID. The `total` is the number of tracks in the library before paging. With `q`, only matching tracks are returned and `total` counts the matches.
 
@@ -88,7 +88,7 @@ The favorite body is a JSON object with one required boolean field. Setting the 
 }
 ```
 
-Edits and favorite states persist in the library across service restarts. The TUI exposes these operations as `e` (edit), `d` (delete, confirmed by a second press), `f` (favorite) and `/` (search) from the track list.
+Edits and favorite states persist in the library across service restarts. The TUI exposes these operations as `e` (edit), `d` (delete), `f` (favorite) and `/` (search) from the track list. Press `y` to confirm a deletion or Escape to cancel. Page Up and Page Down switch pages in the library and search results.
 
 ## Errors
 

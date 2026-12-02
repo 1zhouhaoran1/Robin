@@ -77,11 +77,19 @@ class TrackManagementApiTests {
 
     @Test
     fun `a malformed track ID returns a field error`() {
-        val response = api.get("/tracks/not-a-uuid")
+        val responses = listOf(
+            api.get("/tracks/not-a-uuid"),
+            api.get("/tracks/1-1-1-1-1"),
+            api.put("/tracks/1-1-1-1-1", """{"title":"Track","artist":"Artist"}"""),
+            api.delete("/tracks/1-1-1-1-1"),
+            api.put("/tracks/1-1-1-1-1/favorite", """{"favorite":true}"""),
+        )
 
-        assertProblem(response, 400, "urn:robin:problem:invalid-request", "Check the supplied fields.")
-        assertEquals("id", response.json["errors"][0]["field"].asString())
-        assertEquals("Use a track ID from the library.", response.json["errors"][0]["message"].asString())
+        for (response in responses) {
+            assertProblem(response, 400, "urn:robin:problem:invalid-request", "Check the supplied fields.")
+            assertEquals("id", response.json["errors"][0]["field"].asString())
+            assertEquals("Use a track ID from the library.", response.json["errors"][0]["message"].asString())
+        }
     }
 
     // --- editing a track ---
@@ -281,6 +289,17 @@ class TrackManagementApiTests {
         assertEquals(1, api.get("/tracks?q=night%20wa").json["total"].asInt())
         assertEquals(1, api.get("/tracks?q=MIDNIGHT%20%20WALK").json["total"].asInt())
         assertEquals(1, api.get("/tracks?q=%20midnight%20").json["total"].asInt())
+    }
+
+    @Test
+    fun `search collapses full-width and nonbreaking spaces on both sides`() {
+        val created = create("月光\u3000奏鸣曲", "North\u00a0Harbor")
+        assertEquals(1, api.get("/tracks?q=%E6%9C%88%E5%85%89%20%E5%A5%8F%E9%B8%A3%E6%9B%B2").json["total"].asInt())
+        assertEquals(1, api.get("/tracks?q=north%20harbor").json["total"].asInt())
+
+        val id = created["id"].asString()
+        assertEquals(200, api.put("/tracks/$id", """{"title":"Midnight Walk","artist":"North Harbor"}""").status)
+        assertEquals(1, api.get("/tracks?q=midnight%E3%80%80%C2%A0walk").json["total"].asInt())
     }
 
     @Test

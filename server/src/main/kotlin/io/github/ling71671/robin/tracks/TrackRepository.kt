@@ -32,8 +32,8 @@ class TrackRepository(private val jdbc: JdbcTemplate) {
             track.artist,
             if (track.favorite) 1 else 0,
             track.createdAt.toEpochMilli(),
-            normalize(track.title),
-            normalize(track.artist),
+            normalizeTrackText(track.title),
+            normalizeTrackText(track.artist),
         )
         return track
     }
@@ -82,8 +82,8 @@ class TrackRepository(private val jdbc: JdbcTemplate) {
         """.trimIndent(),
         title,
         artist,
-        normalize(title),
-        normalize(artist),
+        normalizeTrackText(title),
+        normalizeTrackText(artist),
         id.toString(),
     ) > 0
 
@@ -95,12 +95,9 @@ class TrackRepository(private val jdbc: JdbcTemplate) {
 
     fun delete(id: UUID): Boolean = jdbc.update("DELETE FROM tracks WHERE id = ?", id.toString()) > 0
 
-    /** Case-insensitive, whitespace-collapsed form used for search and import matching. */
-    private fun normalize(value: String): String = value.trim().lowercase().replace(Regex("\\s+"), " ")
-
     /** Substring match on the normalized columns; LIKE wildcards in the query stay literal. */
     private fun likePattern(search: String): String {
-        val escaped = normalize(search)
+        val escaped = normalizeTrackText(search)
             .replace("\\", "\\\\")
             .replace("%", "\\%")
             .replace("_", "\\_")

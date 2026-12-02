@@ -16,6 +16,15 @@ import { waitForLibrary } from "../support/wait-for-library";
 
 const jar = resolveServerJar();
 
+/** The real service can take longer to respond than a test renderer's frame budget. */
+async function waitForTui(predicate: () => boolean, description: string): Promise<void> {
+  const deadline = performance.now() + 8_000;
+  while (!predicate()) {
+    if (performance.now() > deadline) throw new Error("Timed out waiting for " + description);
+    await Bun.sleep(20);
+  }
+}
+
 describe.skipIf(jar === null)("local service, end to end", () => {
   test(
     "the CLI saves a track and the TUI shows it after restarting the service",
@@ -74,7 +83,7 @@ describe.skipIf(jar === null)("local service, end to end", () => {
   );
 
   test(
-    "edits, favorites, deletion and search persist across a service restart",
+    "library edits, favorites and deletion from the TUI survive a service restart",
     async () => {
       const previousLibrary = process.env.ROBIN_LIBRARY_PATH;
       const directory = mkdtempSync(path.join(tmpdir(), "robin-manage-e2e-"));
@@ -92,14 +101,70 @@ describe.skipIf(jar === null)("local service, end to end", () => {
           removedId = removed.id;
           createdAt = kept.createdAt;
 
-          const updated = await api.updateTrack(keptId, { title: "Midnight Walk (Remaster)", artist: "North Harbor" });
-          expect(updated.title).toBe("Midnight Walk (Remaster)");
-          expect(updated.createdAt).toBe(createdAt);
-          const marked = await api.setFavorite(keptId, true);
-          expect(marked.favorite).toBe(true);
-          await api.deleteTrack(removedId);
-          expect((await api.listTracks()).total).toBe(1);
-          expect((await api.listTracks({ q: "remaster" })).total).toBe(1);
+          const setup = await createTestRenderer({ width: 80, height: 20 });
+          const app = mountLibraryApp(setup.renderer, api);
+          const keys = setup.mockInput;
+          try {
+            await waitForLibrary(app.controller);
+            keys.pressKey("/");
+            await keys.typeText("midnight");
+            keys.pressEnter();
+            await waitForTui(
+              () => !app.controller.snapshot.loading && app.controller.snapshot.tracks[0]?.id === keptId,
+              "the search result",
+            );
+
+            keys.pressKey("e");
+            await keys.typeText(" (Remaster)");
+            keys.pressEnter();
+            keys.pressEnter();
+            await waitForTui(
+              () => !app.controller.snapshot.loading &&
+                app.controller.snapshot.tracks[0]?.title === "Midnight Walk (Remaster)" &&
+                setup.renderer.currentFocusedRenderable?.id === "track-list",
+              "the saved edit",
+            );
+            keys.pressKey("f");
+            await waitForTui(
+              () => !app.controller.snapshot.loading && app.controller.snapshot.tracks[0]?.favorite === true,
+              "the favorite marker",
+            );
+
+            keys.pressKey("/");
+            keys.pressEscape();
+            await waitForTui(
+              () => !app.controller.snapshot.loading && app.controller.snapshot.query === "",
+              "the cleared search",
+            );
+            keys.pressKey("/");
+            await keys.typeText("removed");
+            keys.pressEnter();
+            await waitForTui(
+              () => !app.controller.snapshot.loading && app.controller.snapshot.tracks[0]?.id === removedId,
+              "the track to delete",
+            );
+
+            keys.pressKey("d");
+            keys.pressKey("d");
+            keys.pressKey("\x1b[100;1:2u");
+            await setup.flush();
+            expect(setup.captureCharFrame()).toContain("y: confirm");
+            expect((await api.getTrack(removedId)).title).toBe("Removed Track");
+            keys.pressTab();
+            await waitForTui(() => setup.renderer.currentFocusedRenderable?.id === "track-search", "search focus");
+            keys.pressTab({ shift: true });
+            await waitForTui(() => setup.renderer.currentFocusedRenderable?.id === "track-list", "list focus");
+            keys.pressKey("y");
+            expect((await api.getTrack(removedId)).title).toBe("Removed Track");
+
+            keys.pressKey("d");
+            keys.pressKey("y");
+            await waitForTui(() => !app.controller.snapshot.loading && app.controller.snapshot.total === 0, "deletion");
+            expect((await api.listTracks()).total).toBe(1);
+          } finally {
+            app.destroy();
+            await setup.dispose();
+          }
         } finally {
           await first.stop();
         }
@@ -118,6 +183,16 @@ describe.skipIf(jar === null)("local service, end to end", () => {
             createdAt,
           });
           expect((await api.listTracks({ q: "REMASTER" })).total).toBe(1);
+          const setup = await createTestRenderer({ width: 80, height: 20 });
+          const app = mountLibraryApp(setup.renderer, api);
+          try {
+            await waitForLibrary(app.controller);
+            await setup.flush();
+            expect(setup.captureCharFrame()).toContain("♥ Midnight Walk (Remaster)");
+          } finally {
+            app.destroy();
+            await setup.dispose();
+          }
           const missing = await api.getTrack(removedId).catch((caught: unknown) => caught);
           expect(missing).toBeInstanceOf(LocalApiProblem);
           expect((missing as LocalApiProblem).status).toBe(404);

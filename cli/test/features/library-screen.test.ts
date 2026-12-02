@@ -283,17 +283,19 @@ describe("library screen", () => {
     expect(app.controller.snapshot.tracks[0]?.title).toBe("Midnight Walk");
   });
 
-  test("d asks for a second press before deleting", async () => {
+  test("d opens confirmation and only y deletes the selected track", async () => {
     const { app } = await mountApp();
     await app.controller.addTrack({ title: "Midnight Walk", artist: "North Harbor" });
     await settle(app);
 
     await setup.mockInput.pressKey("d");
     await setup.flush();
-    expect(frame()).toContain('Press d again to delete "Midnight Walk"');
+    expect(frame()).toContain('y: confirm  Esc: cancel  Delete "Midnight Walk"?');
+    await setup.mockInput.pressKey("d");
+    await setup.mockInput.pressKey("\x1b[100;1:2u"); // Kitty reports an automatic repeat of d.
     expect(service.requests.filter((request) => request.method === "DELETE")).toHaveLength(0);
 
-    await setup.mockInput.pressKey("d");
+    await setup.mockInput.pressKey("y");
     await setup.waitFor(() => app.controller.snapshot.total === 0 && !app.controller.snapshot.loading);
     await setup.flush();
 
@@ -302,21 +304,76 @@ describe("library screen", () => {
     expect(frame()).toContain("Library - no tracks yet");
   });
 
-  test("any other key cancels a pending deletion", async () => {
-    const { app } = await mountApp();
+  test("leaving the list or pressing Escape cancels deletion", async () => {
+    const { app, quitCalls } = await mountApp();
     await app.controller.addTrack({ title: "Midnight Walk", artist: "North Harbor" });
     await settle(app);
 
     await setup.mockInput.pressKey("d");
+    await setup.mockInput.pressTab();
+    await focusOn(input("track-search"));
+    await setup.mockInput.pressTab({ shift: true });
+    await focusOn(byId("track-list"));
+    await setup.mockInput.pressKey("y");
     await setup.flush();
-    expect(frame()).toContain("Press d again");
 
-    await setup.mockInput.pressKey("r");
-    await settle(app);
-
-    expect(frame()).not.toContain("Press d again");
+    expect(frame()).not.toContain("y: confirm");
     expect(service.requests.filter((request) => request.method === "DELETE")).toHaveLength(0);
+
+    await setup.mockInput.pressKey("d");
+    await setup.mockInput.pressEscape();
+    await Bun.sleep(100);
+    await setup.flush();
+    expect(frame()).not.toContain("y: confirm");
+    expect(quitCalls()).toBe(0);
+    await setup.mockInput.pressKey("y");
     expect(app.controller.snapshot.total).toBe(1);
+    expect(service.requests.filter((request) => request.method === "DELETE")).toHaveLength(0);
+  });
+
+  test("the delete prompt stays visible after a validation error", async () => {
+    const { app } = await mountApp();
+    await app.controller.addTrack({ title: "Midnight Walk", artist: "North Harbor" });
+    await app.controller.addTrack({ title: "", artist: "North Harbor" });
+    await setup.flush();
+    expect(frame()).toContain("Enter a non-blank title.");
+
+    await setup.mockInput.pressKey("d");
+    await setup.flush();
+    expect(frame()).toContain('y: confirm  Esc: cancel  Delete "Midnight Walk"?');
+    expect(service.requests.filter((request) => request.method === "DELETE")).toHaveLength(0);
+  });
+
+  test("Page Down reaches the oldest matching duplicate and deleting it restores the previous page", async () => {
+    const { app } = await mountApp();
+    const api = createTracksApi(new LocalApiClient({ port: service.port, token: MOCK_TOKEN }));
+    const oldest = await api.createTrack({ title: "Same song", artist: "Same artist" });
+    for (let i = 0; i < 50; ++i) {
+      await api.createTrack({ title: "Same song", artist: "Same artist" });
+    }
+    await app.controller.search("same song");
+    await settle(app);
+    expect(frame()).toContain("1-50 of 51");
+
+    await setup.mockInput.pressKey("\x1b[6~"); // Page Down
+    await setup.waitFor(() => app.controller.snapshot.offset === 50);
+    await setup.flush();
+    expect(app.controller.snapshot.tracks).toEqual([oldest]);
+    expect(frame()).toContain("51-51 of 51");
+
+    await setup.mockInput.pressKey("\x1b[5~"); // Page Up
+    await setup.waitFor(() => app.controller.snapshot.offset === 0);
+    await setup.mockInput.pressKey("\x1b[6~");
+    await setup.waitFor(() => app.controller.snapshot.offset === 50);
+    await setup.mockInput.pressKey("d");
+    await setup.mockInput.pressKey("y");
+    await setup.waitFor(() => app.controller.snapshot.total === 50 && app.controller.snapshot.offset === 0);
+    await setup.flush();
+
+    expect(app.controller.snapshot.query).toBe("same song");
+    expect(app.controller.snapshot.tracks).toHaveLength(50);
+    expect(service.requests.filter((request) => request.method === "DELETE").map((request) => request.path))
+      .toEqual(["/api/v1/tracks/" + oldest.id]);
   });
 
   test("f toggles the favorite marker on the selected track", async () => {

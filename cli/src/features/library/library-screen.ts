@@ -2,6 +2,7 @@ import {
   BoxRenderable,
   InputRenderable,
   InputRenderableEvents,
+  RenderableEvents,
   SelectRenderable,
   TextRenderable,
   type CliRenderer,
@@ -41,14 +42,13 @@ const COLOR_BORDER = "#5f5fd7";
  *   │ Artist [__________]         │
  *   └─────────────────────────────┘
  *   Added "River Bend" by The Lanterns.
- *   a: add  e: edit  d: delete  f: favorite  /: search  r: refresh  q: quit
  *
  * OpenTUI core leaves focus traversal to the application, so Tab and Shift+Tab cycle
  * through list, search, title and artist here. From the list, `a` opens the add form,
- * `e` edits the selected track, `f` toggles its favorite state, `d` asks for a second
- * press before deleting, and `/` focuses the search box. Inside the form, Enter moves
- * from title to artist and submits from artist; Escape cancels back to the list.
- * `r` reloads and `q` quits from the list.
+ * `e` edits the selected track, `f` toggles its favorite state, `d` prompts for
+ * confirmation with `y`, and `/` focuses the search box. Page Up and Page Down
+ * switch pages. Inside the form, Enter moves from title to artist and submits from
+ * artist; Escape cancels back to the list. `r` reloads and `q` quits from the list.
  */
 export function createLibraryScreen(
   renderer: CliRenderer,
@@ -85,6 +85,9 @@ export function createLibraryScreen(
     fg: COLOR_HELP,
   });
 
+  const pageHelp = new TextRenderable(renderer, { id: "library-page-help", content: "", fg: COLOR_HELP });
+  pageHelp.visible = false;
+
   const root = new BoxRenderable(renderer, {
     id: "library-screen",
     flexDirection: "column",
@@ -95,12 +98,14 @@ export function createLibraryScreen(
   root.add(heading);
   root.add(searchInput);
   root.add(list);
+  root.add(pageHelp);
   root.add(form);
   root.add(status);
   root.add(help);
 
-  /** The track whose deletion is waiting for a second `d`, or null. */
+  let renderedOffset = 0;
   let pendingDelete: Track | null = null;
+  let deleting = false;
   /** The track being edited, or null when the form adds a new track. */
   let editing: Track | null = null;
 
@@ -120,9 +125,11 @@ export function createLibraryScreen(
           ? "Library - no tracks yet"
           : `Library - ${snapshot.total} track${snapshot.total === 1 ? "" : "s"}`;
 
-    // Keep the cursor on the same track across reloads when it is still in the page.
-    const previous = selectedTrack();
-    const previousIndex = list.getSelectedIndex();
+    // A new page starts at its first track. On reload, keep the current selection if possible.
+    const samePage = renderedOffset === snapshot.offset;
+    const previous = samePage ? selectedTrack() : null;
+    const previousIndex = samePage ? list.getSelectedIndex() : 0;
+    renderedOffset = snapshot.offset;
     list.options = snapshot.tracks.map((track) => ({
       name: `${track.favorite ? "♥ " : ""}${track.title}`,
       description: track.artist,
@@ -131,14 +138,22 @@ export function createLibraryScreen(
     const keptIndex = previous === null ? -1 : snapshot.tracks.findIndex((track) => track.id === previous.id);
     list.setSelectedIndex(keptIndex >= 0 ? keptIndex : Math.min(previousIndex, Math.max(snapshot.tracks.length - 1, 0)));
 
-    if (snapshot.loading) {
+    pageHelp.visible = snapshot.offset > 0 || snapshot.total > snapshot.tracks.length;
+    if (pageHelp.visible) {
+      const start = snapshot.offset + 1;
+      const end = snapshot.offset + snapshot.tracks.length;
+      pageHelp.content = `${start}-${end} of ${snapshot.total}  PgUp/PgDn: change page`;
+    }
+
+    if (snapshot.loading || selectedTrack()?.id !== pendingDelete?.id) pendingDelete = null;
+    if (pendingDelete !== null) {
+      status.content = `y: confirm  Esc: cancel  Delete "${pendingDelete.title}"?`;
+      status.fg = COLOR_PROBLEM;
+    } else if (snapshot.loading) {
       status.content = "Loading the library...";
       status.fg = COLOR_HELP;
     } else if (snapshot.problem !== null) {
       status.content = snapshot.problem;
-      status.fg = COLOR_PROBLEM;
-    } else if (pendingDelete !== null) {
-      status.content = `Press d again to delete "${pendingDelete.title}", or any other key to cancel.`;
       status.fg = COLOR_PROBLEM;
     } else if (snapshot.notice !== null) {
       status.content = snapshot.notice;
@@ -148,6 +163,13 @@ export function createLibraryScreen(
     }
     renderer.requestRender();
   }
+
+  function cancelDelete(): void {
+    if (pendingDelete === null) return;
+    pendingDelete = null;
+    render(controller.snapshot);
+  }
+  list.on(RenderableEvents.BLURRED, cancelDelete);
 
   function resetForm(): void {
     editing = null;
@@ -197,6 +219,25 @@ export function createLibraryScreen(
     const focused = renderer.currentFocusedRenderable;
     const typing = focused === titleInput || focused === artistInput;
 
+    const plainKey = !key.ctrl && !key.meta && !key.option && !key.shift && !key.super && !key.hyper;
+    if (pendingDelete !== null) {
+      // Holding the shortcut can send repeated d events, including on legacy terminals.
+      if (focused === list && plainKey && key.name === "d") {
+        key.preventDefault();
+        return;
+      }
+      const target = pendingDelete;
+      cancelDelete();
+      if (focused === list && plainKey && (key.name === "y" || key.name === "escape")) {
+        key.preventDefault();
+        if (key.name === "y" && !key.repeated && !controller.snapshot.loading && selectedTrack()?.id === target.id) {
+          deleting = true;
+          void controller.deleteTrack(target.id).finally(() => { deleting = false; });
+        }
+        return;
+      }
+    }
+
     if (key.name === "tab") {
       key.preventDefault();
       cycleFocus(key.shift === true);
@@ -221,13 +262,6 @@ export function createLibraryScreen(
       return;
     }
 
-    // Any list key other than a confirming `d` cancels a pending deletion.
-    const confirmingDelete = pendingDelete !== null && key.name === "d";
-    if (pendingDelete !== null && !confirmingDelete) {
-      pendingDelete = null;
-      render(controller.snapshot);
-    }
-
     if (key.name === "a") {
       key.preventDefault();
       controller.dismissMessages();
@@ -245,18 +279,16 @@ export function createLibraryScreen(
         titleInput.focus();
         render(controller.snapshot);
       }
-    } else if (key.name === "d") {
+    } else if (key.name === "d" && plainKey && focused === list) {
       const track = selectedTrack();
-      if (track !== null) {
+      if (track !== null && !key.repeated && !deleting && !controller.snapshot.loading) {
         key.preventDefault();
-        if (confirmingDelete && pendingDelete?.id === track.id) {
-          pendingDelete = null;
-          void controller.deleteTrack(track.id);
-        } else {
-          pendingDelete = track;
-          render(controller.snapshot);
-        }
+        pendingDelete = track;
+        render(controller.snapshot);
       }
+    } else if (key.name === "pageup" || key.name === "pagedown") {
+      key.preventDefault();
+      void controller.movePage(key.name === "pageup" ? -1 : 1);
     } else if (key.name === "f") {
       const track = selectedTrack();
       if (track !== null) {

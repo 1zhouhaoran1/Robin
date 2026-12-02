@@ -101,8 +101,8 @@ paths:
           in: query
           description: |
             Search text matched against title and artist, case-insensitively,
-            as a substring. Runs of whitespace count as one space on both
-            sides of the match. A query without a non-whitespace character is
+            as a substring. Runs of whitespace, including full-width and
+            nonbreaking spaces, count as one space on both sides. A query without a non-whitespace character is
             rejected.
           schema:
             type: string

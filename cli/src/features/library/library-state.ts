@@ -5,6 +5,7 @@ import type { Track, TracksApi } from "../../api/tracks";
 export interface LibrarySnapshot {
   readonly tracks: readonly Track[];
   readonly total: number;
+  readonly offset: number;
   readonly loading: boolean;
   /** The applied search text; empty means the whole library. */
   readonly query: string;
@@ -23,7 +24,8 @@ export type AddTrackResult = TrackActionResult;
 
 export type DeleteTrackResult = { readonly ok: true } | { readonly ok: false; readonly error: unknown };
 
-const EMPTY: LibrarySnapshot = { tracks: [], total: 0, loading: false, query: "", problem: null, notice: null };
+const PAGE_SIZE = 50;
+const EMPTY: LibrarySnapshot = { tracks: [], total: 0, offset: 0, loading: false, query: "", problem: null, notice: null };
 
 /**
  * View state and business rules for the library. Validation is left to the service,
@@ -54,14 +56,25 @@ export class LibraryController {
     for (const listener of this.listeners) listener();
   }
 
-  async refresh(): Promise<void> {
+  async refresh(offset = this.state.offset): Promise<void> {
     const refreshId = ++this.refreshId;
+    const query = this.state.query;
+    const load = (pageOffset: number) => this.tracks.listTracks({
+      limit: PAGE_SIZE,
+      offset: pageOffset,
+      q: query || undefined,
+    });
     this.set({ loading: true, problem: null });
     try {
-      const query = this.state.query;
-      const page = await this.tracks.listTracks(query === "" ? {} : { q: query });
+      let page = await load(offset);
+      if (refreshId !== this.refreshId) return;
+      if (offset > 0 && offset >= page.total) {
+        // The previous last page can disappear after deleting its final track.
+        const lastOffset = Math.max(0, Math.floor((page.total - 1) / PAGE_SIZE) * PAGE_SIZE);
+        page = await load(lastOffset);
+      }
       if (refreshId === this.refreshId) {
-        this.set({ tracks: page.items, total: page.total, loading: false });
+        this.set({ tracks: page.items, total: page.total, offset: page.offset, loading: false });
       }
     } catch (error) {
       if (refreshId === this.refreshId) {
@@ -70,9 +83,15 @@ export class LibraryController {
     }
   }
 
-  /** Applies a search (trimmed) and reloads; an empty text shows the whole library again. */
+  async movePage(direction: -1 | 1): Promise<void> {
+    const offset = this.state.offset + direction * PAGE_SIZE;
+    if (this.state.loading || offset < 0 || offset >= this.state.total) return;
+    await this.refresh(offset);
+  }
+
+  /** Applies a search (trimmed) and reloads from the first page. */
   async search(query: string): Promise<void> {
-    this.set({ query: query.trim(), notice: null });
+    this.set({ query: query.trim(), tracks: [], total: 0, offset: 0, notice: null });
     await this.refresh();
   }
 

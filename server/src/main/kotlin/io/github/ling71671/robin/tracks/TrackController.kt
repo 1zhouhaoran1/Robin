@@ -1,5 +1,6 @@
 package io.github.ling71671.robin.tracks
 
+import io.github.ling71671.robin.http.UuidEditor
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
@@ -34,6 +35,11 @@ class TrackController(private val service: TrackService) {
                 value = text.toInt()
             }
         })
+    }
+
+    @InitBinder("id")
+    fun bindTrackId(binder: WebDataBinder) {
+        binder.registerCustomEditor(UUID::class.java, UuidEditor())
     }
 
     @PostMapping(consumes = [MediaType.APPLICATION_JSON_VALUE])
