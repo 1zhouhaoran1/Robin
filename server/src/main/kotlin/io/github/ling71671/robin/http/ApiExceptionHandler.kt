@@ -1,5 +1,6 @@
 package io.github.ling71671.robin.http
 
+import io.github.ling71671.robin.tracks.TrackNotFoundException
 import java.net.URI
 import org.slf4j.LoggerFactory
 import org.springframework.beans.TypeMismatchException
@@ -56,9 +57,16 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
     ): ResponseEntity<Any> {
         val fieldError = when (val cause = ex.cause) {
             is UnrecognizedPropertyException -> FieldValidationError(cause.propertyName, "Remove this unknown field.")
-            is MismatchedInputException -> cause.path.lastOrNull()?.propertyName
-                ?.takeIf { cause.targetType == String::class.java }
-                ?.let { FieldValidationError(it, "Enter a text value.") }
+            is MismatchedInputException -> {
+                val field = cause.path.lastOrNull()?.propertyName
+                when {
+                    field === null -> null
+                    cause.targetType == String::class.java -> FieldValidationError(field, "Enter a text value.")
+                    cause.targetType == Boolean::class.javaObjectType || cause.targetType == Boolean::class.javaPrimitiveType ->
+                        FieldValidationError(field, "Choose true or false.")
+                    else -> null
+                }
+            }
             else -> null
         }
         return if (fieldError != null) {
@@ -94,6 +102,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
         val message = when (name) {
             "limit" -> "Choose a whole number from 1 to 100."
             "offset" -> "Choose a whole number of 0 or more."
+            "id" -> "Use a track ID from the library."
             else -> "Choose a whole number."
         }
         return problem(
@@ -128,6 +137,11 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
         status: HttpStatusCode,
         request: WebRequest,
     ): ResponseEntity<Any> = problem(HttpStatus.NOT_FOUND, ProblemTypes.NOT_FOUND, "Not found", "The requested resource does not exist.")
+
+    /** A track ID that is not in the library. */
+    @ExceptionHandler(TrackNotFoundException::class)
+    fun handleTrackNotFound(ex: TrackNotFoundException, request: WebRequest): ResponseEntity<Any> =
+        problem(HttpStatus.NOT_FOUND, ProblemTypes.NOT_FOUND, "Not found", "No track exists with this ID.")
 
     /** SQLite is locked, busy or unreadable: the library is there but cannot be used right now. */
     @ExceptionHandler(DataAccessException::class)

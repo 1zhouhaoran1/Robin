@@ -1,6 +1,6 @@
 # Robin V0.1 API
 
-The local API lets OpenTUI add tracks, list the local library, and sign in to music platforms. Saved tracks and reusable platform credentials live on the user's device. [OpenAPI contract](../openapi/robin-v1.yaml)
+The local API lets OpenTUI add, search, edit, delete and favorite tracks, list the local library, and sign in to music platforms. Saved tracks and reusable platform credentials live on the user's device. [OpenAPI contract](../openapi/robin-v1.yaml)
 
 The CLI starts the Kotlin service on `127.0.0.1` and uses the port assigned at launch. Send the local launch token as `Authorization: Bearer <local-token>` with each request.
 
@@ -46,8 +46,9 @@ Authorization: Bearer <local-token>
 | --- | --- | --- |
 | `limit` | 50 | Maximum number of tracks to return, from 1 to 100. |
 | `offset` | 0 | Number of tracks to skip. |
+| `q` | none | Search text matched against title and artist, case-insensitively, as a substring. Runs of whitespace count as one space on both sides. At most 200 characters and at least one non-whitespace character. |
 
-The service returns `200 OK`, with newest tracks first. For tracks with the same timestamp, it sorts by descending ID. The `total` is the number of tracks in the library before paging.
+The service returns `200 OK`, with newest tracks first. For tracks with the same timestamp, it sorts by descending ID. The `total` is the number of tracks in the library before paging. With `q`, only matching tracks are returned and `total` counts the matches.
 
 ```json
 {
@@ -68,15 +69,37 @@ The service returns `200 OK`, with newest tracks first. For tracks with the same
 
 An empty library returns `200 OK` with `items: []` and `total: 0`.
 
+## Manage a track
+
+Each operation addresses one track by the ID returned at creation. An unknown ID returns `404` with `urn:robin:problem:not-found`; a malformed ID returns `400` with a field error on `id`.
+
+| Method and path | Success | Behavior |
+| --- | --- | --- |
+| `GET /api/v1/tracks/{id}` | `200 OK` | Read the stored track. |
+| `PUT /api/v1/tracks/{id}` | `200 OK` | Replace title and artist, validated and trimmed like a creation. Favorite state, creation time and list position are kept. |
+| `DELETE /api/v1/tracks/{id}` | `204 No Content` | Remove the track. A later read or delete of the same ID returns `404`. |
+| `PUT /api/v1/tracks/{id}/favorite` | `200 OK` | Store the supplied favorite state and return the track. |
+
+The favorite body is a JSON object with one required boolean field. Setting the state the track already has succeeds and changes nothing.
+
+```json
+{
+  "favorite": true
+}
+```
+
+Edits and favorite states persist in the library across service restarts. The TUI exposes these operations as `e` (edit), `d` (delete, confirmed by a second press), `f` (favorite) and `/` (search) from the track list.
+
 ## Errors
 
 The API sends errors as `application/problem+json`. When the service cannot be reached, the CLI reports a connection failure.
 
 | Status | Condition |
 | --- | --- |
-| `400` | Malformed JSON, invalid track fields, or invalid pagination. |
+| `400` | Malformed JSON, invalid track fields, invalid pagination, or an invalid search or track ID. |
 | `401` | Missing or invalid local launch token. |
-| `415` | Track creation received an unsupported content type. |
+| `404` | No track exists with the requested ID. |
+| `415` | A track write received an unsupported content type. |
 | `503` | The running service cannot access the library temporarily. |
 | `500` | The service encountered an unexpected error. |
 

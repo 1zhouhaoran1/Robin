@@ -37,6 +37,37 @@ class TrackPersistenceAcrossRestartTest {
     }
 
     @Test
+    fun `edits, favorite state and deletion survive a service restart`(@TempDir directory: Path) {
+        val library = directory.resolve("robin.db")
+        lateinit var keptId: String
+        lateinit var createdAt: String
+
+        TestApplications.start(library).use { first ->
+            val api = LocalApiTestClient(TestApplications.port(first))
+            val kept = api.post("/tracks", """{"title":"Midnight Walk","artist":"North Harbor"}""")
+            keptId = kept.json["id"].asString()
+            createdAt = kept.json["createdAt"].asString()
+            val removed = api.post("/tracks", """{"title":"Removed","artist":"A"}""")
+            assertEquals(200, api.put("/tracks/$keptId", """{"title":"Midnight Walk (Remaster)","artist":"North Harbor"}""").status)
+            assertEquals(200, api.put("/tracks/$keptId/favorite", """{"favorite":true}""").status)
+            assertEquals(204, api.delete("/tracks/${removed.json["id"].asString()}").status)
+        }
+
+        TestApplications.start(library).use { second ->
+            val api = LocalApiTestClient(TestApplications.port(second))
+            val page = api.get("/tracks")
+
+            assertEquals(1, page.json["total"].asInt())
+            val track = page.json["items"][0]
+            assertEquals(keptId, track["id"].asString())
+            assertEquals("Midnight Walk (Remaster)", track["title"].asString())
+            assertEquals(true, track["favorite"].asBoolean())
+            assertEquals(createdAt, track["createdAt"].asString())
+            assertEquals(1, api.get("/tracks?q=remaster").json["total"].asInt(), "the edit is searchable after restart")
+        }
+    }
+
+    @Test
     fun `a restart against a fresh library does not see tracks from another file`(@TempDir directory: Path) {
         TestApplications.start(directory.resolve("one.db")).use { first ->
             LocalApiTestClient(TestApplications.port(first)).post("/tracks", """{"title":"Isolated","artist":"A"}""")

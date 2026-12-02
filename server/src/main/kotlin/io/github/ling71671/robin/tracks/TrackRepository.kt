@@ -38,21 +38,72 @@ class TrackRepository(private val jdbc: JdbcTemplate) {
         return track
     }
 
-    /** Newest tracks first; tracks stored at the same instant sort by descending ID. */
-    fun selectPage(limit: Int, offset: Int): List<Track> = jdbc.query(
+    fun selectById(id: UUID): Track? = jdbc.query(
         """
         SELECT id, title, artist, favorite, created_at
         FROM tracks
-        ORDER BY created_at DESC, id DESC
-        LIMIT ? OFFSET ?
+        WHERE id = ?
         """.trimIndent(),
         rowMapper,
-        limit,
-        offset,
-    )
+        id.toString(),
+    ).firstOrNull()
 
-    fun count(): Int = jdbc.queryForObject("SELECT COUNT(*) FROM tracks", Int::class.java) ?: 0
+    /** Newest tracks first; tracks stored at the same instant sort by descending ID. */
+    fun selectPage(limit: Int, offset: Int, search: String? = null): List<Track> {
+        val pattern = search?.let { likePattern(it) }
+        val where = if (pattern === null) "" else "WHERE title_normalized LIKE ? ESCAPE '\\' OR artist_normalized LIKE ? ESCAPE '\\'"
+        val arguments = if (pattern === null) arrayOf<Any>(limit, offset) else arrayOf<Any>(pattern, pattern, limit, offset)
+        return jdbc.query(
+            """
+            SELECT id, title, artist, favorite, created_at
+            FROM tracks
+            $where
+            ORDER BY created_at DESC, id DESC
+            LIMIT ? OFFSET ?
+            """.trimIndent(),
+            rowMapper,
+            *arguments,
+        )
+    }
 
-    /** Case-insensitive, whitespace-collapsed form used later for import matching. */
+    fun count(search: String? = null): Int {
+        val pattern = search?.let { likePattern(it) }
+        val where = if (pattern === null) "" else "WHERE title_normalized LIKE ? ESCAPE '\\' OR artist_normalized LIKE ? ESCAPE '\\'"
+        val arguments = if (pattern === null) emptyArray<Any>() else arrayOf<Any>(pattern, pattern)
+        return jdbc.queryForObject("SELECT COUNT(*) FROM tracks $where", Int::class.java, *arguments) ?: 0
+    }
+
+    /** Replaces the editable text and its normalized forms. Returns false when the ID is unknown. */
+    fun updateText(id: UUID, title: String, artist: String): Boolean = jdbc.update(
+        """
+        UPDATE tracks
+        SET title = ?, artist = ?, title_normalized = ?, artist_normalized = ?
+        WHERE id = ?
+        """.trimIndent(),
+        title,
+        artist,
+        normalize(title),
+        normalize(artist),
+        id.toString(),
+    ) > 0
+
+    fun setFavorite(id: UUID, favorite: Boolean): Boolean = jdbc.update(
+        "UPDATE tracks SET favorite = ? WHERE id = ?",
+        if (favorite) 1 else 0,
+        id.toString(),
+    ) > 0
+
+    fun delete(id: UUID): Boolean = jdbc.update("DELETE FROM tracks WHERE id = ?", id.toString()) > 0
+
+    /** Case-insensitive, whitespace-collapsed form used for search and import matching. */
     private fun normalize(value: String): String = value.trim().lowercase().replace(Regex("\\s+"), " ")
+
+    /** Substring match on the normalized columns; LIKE wildcards in the query stay literal. */
+    private fun likePattern(search: String): String {
+        val escaped = normalize(search)
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        return "%$escaped%"
+    }
 }

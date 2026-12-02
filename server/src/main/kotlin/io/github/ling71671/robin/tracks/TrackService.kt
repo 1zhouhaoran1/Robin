@@ -6,7 +6,10 @@ import java.util.UUID
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
-/** Business rules for the local library: creating and listing tracks. */
+/** The requested track ID is not in the library; answered as 404 by the API layer. */
+class TrackNotFoundException(val id: UUID) : RuntimeException("No track exists with this ID.")
+
+/** Business rules for the local library: creating, listing, editing and favoriting tracks. */
 @Service
 class TrackService(private val repository: TrackRepository) {
 
@@ -26,10 +29,37 @@ class TrackService(private val repository: TrackRepository) {
 
     /** Items and total come from the same read transaction, as the contract requires. */
     @Transactional(readOnly = true)
-    fun list(limit: Int, offset: Int): TrackPage = TrackPage(
-        items = repository.selectPage(limit, offset),
+    fun list(limit: Int, offset: Int, search: String? = null): TrackPage = TrackPage(
+        items = repository.selectPage(limit, offset, search),
         limit = limit,
         offset = offset,
-        total = repository.count(),
+        total = repository.count(search),
     )
+
+    @Transactional(readOnly = true)
+    fun get(id: UUID): Track = repository.selectById(id) ?: throw TrackNotFoundException(id)
+
+    /** Replaces the text fields; favorite state, creation time and list position are kept. */
+    @Transactional
+    fun update(id: UUID, request: UpdateTrackRequest): Track {
+        val updated = repository.updateText(
+            id,
+            request.title.orEmpty().trim(),
+            request.artist.orEmpty().trim(),
+        )
+        if (!updated) throw TrackNotFoundException(id)
+        return repository.selectById(id) ?: throw TrackNotFoundException(id)
+    }
+
+    @Transactional
+    fun delete(id: UUID) {
+        if (!repository.delete(id)) throw TrackNotFoundException(id)
+    }
+
+    /** Storing the state the track already has succeeds and changes nothing. */
+    @Transactional
+    fun setFavorite(id: UUID, favorite: Boolean): Track {
+        if (!repository.setFavorite(id, favorite)) throw TrackNotFoundException(id)
+        return repository.selectById(id) ?: throw TrackNotFoundException(id)
+    }
 }

@@ -5,7 +5,7 @@ import jakarta.validation.constraints.Pattern
 import org.hibernate.validator.constraints.CodePointLength
 
 // Match Kotlin's trim rules so a validated field cannot become empty when stored.
-private const val NON_BLANK = "(?s).*[^\\p{javaWhitespace}\\p{javaSpaceChar}].*"
+internal const val NON_BLANK = "(?s).*[^\\p{javaWhitespace}\\p{javaSpaceChar}].*"
 
 /**
  * Body of `POST /api/v1/tracks`.
