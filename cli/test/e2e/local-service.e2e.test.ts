@@ -74,6 +74,66 @@ describe.skipIf(jar === null)("local service, end to end", () => {
   );
 
   test(
+    "edits, favorites, deletion and search persist across a service restart",
+    async () => {
+      const previousLibrary = process.env.ROBIN_LIBRARY_PATH;
+      const directory = mkdtempSync(path.join(tmpdir(), "robin-manage-e2e-"));
+      process.env.ROBIN_LIBRARY_PATH = path.join(directory, "robin.db");
+      try {
+        const first = await startLocalService();
+        let keptId: string;
+        let removedId: string;
+        let createdAt: string;
+        try {
+          const api = createTracksApi(new LocalApiClient({ port: first.port, token: first.token }));
+          const kept = await api.createTrack({ title: "Midnight Walk", artist: "North Harbor" });
+          const removed = await api.createTrack({ title: "Removed Track", artist: "A" });
+          keptId = kept.id;
+          removedId = removed.id;
+          createdAt = kept.createdAt;
+
+          const updated = await api.updateTrack(keptId, { title: "Midnight Walk (Remaster)", artist: "North Harbor" });
+          expect(updated.title).toBe("Midnight Walk (Remaster)");
+          expect(updated.createdAt).toBe(createdAt);
+          const marked = await api.setFavorite(keptId, true);
+          expect(marked.favorite).toBe(true);
+          await api.deleteTrack(removedId);
+          expect((await api.listTracks()).total).toBe(1);
+          expect((await api.listTracks({ q: "remaster" })).total).toBe(1);
+        } finally {
+          await first.stop();
+        }
+        expect(await first.exited).toBe(0);
+
+        const second = await startLocalService();
+        try {
+          const api = createTracksApi(new LocalApiClient({ port: second.port, token: second.token }));
+          const page = await api.listTracks();
+          expect(page.total).toBe(1);
+          expect(page.items[0]).toMatchObject({
+            id: keptId,
+            title: "Midnight Walk (Remaster)",
+            artist: "North Harbor",
+            favorite: true,
+            createdAt,
+          });
+          expect((await api.listTracks({ q: "REMASTER" })).total).toBe(1);
+          const missing = await api.getTrack(removedId).catch((caught: unknown) => caught);
+          expect(missing).toBeInstanceOf(LocalApiProblem);
+          expect((missing as LocalApiProblem).status).toBe(404);
+        } finally {
+          await second.stop();
+        }
+      } finally {
+        if (previousLibrary === undefined) delete process.env.ROBIN_LIBRARY_PATH;
+        else process.env.ROBIN_LIBRARY_PATH = previousLibrary;
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+    120_000,
+  );
+
+  test(
     "a wrong token is rejected by the real service",
     async () => {
       const previousLibrary = process.env.ROBIN_LIBRARY_PATH;

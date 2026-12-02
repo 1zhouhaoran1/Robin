@@ -6,17 +6,24 @@ export interface LibrarySnapshot {
   readonly tracks: readonly Track[];
   readonly total: number;
   readonly loading: boolean;
+  /** The applied search text; empty means the whole library. */
+  readonly query: string;
   /** Human-readable failure, or null. Shown prominently. */
   readonly problem: string | null;
   /** Last successful action, or null. */
   readonly notice: string | null;
 }
 
-export type AddTrackResult =
+export type TrackActionResult =
   | { readonly ok: true; readonly track: Track }
   | { readonly ok: false; readonly error: unknown };
 
-const EMPTY: LibrarySnapshot = { tracks: [], total: 0, loading: false, problem: null, notice: null };
+/** Kept as the name for the create action's result; every track action answers in this shape. */
+export type AddTrackResult = TrackActionResult;
+
+export type DeleteTrackResult = { readonly ok: true } | { readonly ok: false; readonly error: unknown };
+
+const EMPTY: LibrarySnapshot = { tracks: [], total: 0, loading: false, query: "", problem: null, notice: null };
 
 /**
  * View state and business rules for the library. Validation is left to the service,
@@ -51,7 +58,8 @@ export class LibraryController {
     const refreshId = ++this.refreshId;
     this.set({ loading: true, problem: null });
     try {
-      const page = await this.tracks.listTracks();
+      const query = this.state.query;
+      const page = await this.tracks.listTracks(query === "" ? {} : { q: query });
       if (refreshId === this.refreshId) {
         this.set({ tracks: page.items, total: page.total, loading: false });
       }
@@ -62,6 +70,12 @@ export class LibraryController {
     }
   }
 
+  /** Applies a search (trimmed) and reloads; an empty text shows the whole library again. */
+  async search(query: string): Promise<void> {
+    this.set({ query: query.trim(), notice: null });
+    await this.refresh();
+  }
+
   async addTrack(input: { readonly title: string; readonly artist: string }): Promise<AddTrackResult> {
     this.set({ notice: null, problem: null });
     try {
@@ -69,6 +83,48 @@ export class LibraryController {
       this.set({ notice: `Added "${track.title}" by ${track.artist}.` });
       await this.refresh();
       return { ok: true, track };
+    } catch (error) {
+      this.set({ problem: describeError(error) });
+      return { ok: false, error };
+    }
+  }
+
+  async updateTrack(id: string, input: { readonly title: string; readonly artist: string }): Promise<TrackActionResult> {
+    this.set({ notice: null, problem: null });
+    try {
+      const track = await this.tracks.updateTrack(id, input);
+      this.set({ notice: `Saved "${track.title}" by ${track.artist}.` });
+      await this.refresh();
+      return { ok: true, track };
+    } catch (error) {
+      this.set({ problem: describeError(error) });
+      return { ok: false, error };
+    }
+  }
+
+  async deleteTrack(id: string): Promise<DeleteTrackResult> {
+    this.set({ notice: null, problem: null });
+    const title = this.state.tracks.find((track) => track.id === id)?.title;
+    try {
+      await this.tracks.deleteTrack(id);
+      this.set({ notice: title === undefined ? "Deleted the track." : `Deleted "${title}".` });
+      await this.refresh();
+      return { ok: true };
+    } catch (error) {
+      this.set({ problem: describeError(error) });
+      return { ok: false, error };
+    }
+  }
+
+  async toggleFavorite(track: Track): Promise<TrackActionResult> {
+    this.set({ notice: null, problem: null });
+    try {
+      const updated = await this.tracks.setFavorite(track.id, !track.favorite);
+      this.set({
+        notice: updated.favorite ? `Marked "${updated.title}" as a favorite.` : `Removed "${updated.title}" from favorites.`,
+      });
+      await this.refresh();
+      return { ok: true, track: updated };
     } catch (error) {
       this.set({ problem: describeError(error) });
       return { ok: false, error };
