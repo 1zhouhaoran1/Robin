@@ -22,6 +22,8 @@ export interface ListTracksOptions {
   /** From 1 to 100; the service defaults to 50. */
   readonly limit?: number;
   readonly offset?: number;
+  /** Case-insensitive substring search over title and artist; whitespace runs count as one space. */
+  readonly q?: string;
 }
 
 export interface CreateTrackInput {
@@ -29,15 +31,30 @@ export interface CreateTrackInput {
   readonly artist: string;
 }
 
+/** The editable text fields; favorite state and creation time are kept by the service. */
+export interface UpdateTrackInput {
+  readonly title: string;
+  readonly artist: string;
+}
+
 export interface TracksApi {
   createTrack(input: CreateTrackInput): Promise<Track>;
   listTracks(options?: ListTracksOptions): Promise<TrackPage>;
+  getTrack(id: string): Promise<Track>;
+  updateTrack(id: string, input: UpdateTrackInput): Promise<Track>;
+  deleteTrack(id: string): Promise<void>;
+  setFavorite(id: string, favorite: boolean): Promise<Track>;
 }
 
 export function createTracksApi(client: LocalApiClient): TracksApi {
   return {
     createTrack: (input) => client.request<Track>({ method: "POST", path: "/tracks", body: input }),
     listTracks: (options = {}) =>
-      client.request<TrackPage>({ path: "/tracks", query: { limit: options.limit, offset: options.offset } }),
+      client.request<TrackPage>({ path: "/tracks", query: { limit: options.limit, offset: options.offset, q: options.q } }),
+    getTrack: (id) => client.request<Track>({ path: `/tracks/${encodeURIComponent(id)}` }),
+    updateTrack: (id, input) => client.request<Track>({ method: "PUT", path: `/tracks/${encodeURIComponent(id)}`, body: input }),
+    deleteTrack: (id) => client.request<void>({ method: "DELETE", path: `/tracks/${encodeURIComponent(id)}` }),
+    setFavorite: (id, favorite) =>
+      client.request<Track>({ method: "PUT", path: `/tracks/${encodeURIComponent(id)}/favorite`, body: { favorite } }),
   };
 }

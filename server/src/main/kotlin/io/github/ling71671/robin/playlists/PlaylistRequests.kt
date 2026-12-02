@@ -1,11 +1,10 @@
 package io.github.ling71671.robin.playlists
 
 import io.github.ling71671.robin.http.NON_BLANK_TEXT
+import io.github.ling71671.robin.http.UUID_PATTERN
 import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Pattern
 import org.hibernate.validator.constraints.CodePointLength
-
-internal const val UUID_PATTERN = "[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}"
 
 data class PlaylistNameRequest(
     @field:NotNull(message = "Enter a non-blank name.")

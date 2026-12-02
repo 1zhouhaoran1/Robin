@@ -54,7 +54,7 @@ class PlaylistApiTests {
     }
 
     @Test
-    fun `playlist and track deletion remove only the affected entries`(@TempDir directory: Path) {
+    fun `playlist deletion removes its entries and keeps the tracks`(@TempDir directory: Path) {
         TestApplications.start(directory.resolve("robin.db")).use { app ->
             val api = LocalApiTestClient(TestApplications.port(app))
             val jdbc = app.getBean(JdbcTemplate::class.java)
@@ -64,7 +64,7 @@ class PlaylistApiTests {
             val otherTrack = api.createTrack("River Bend").id()
             val firstEntry = api.append(first, track)
             api.append(second, track)
-            val otherEntry = api.append(second, otherTrack)
+            api.append(second, otherTrack)
 
             assertEquals(404, api.delete("/playlists/$second/items/${firstEntry.id()}").status)
             assertEquals(listOf(firstEntry), api.entries(first))
@@ -73,9 +73,43 @@ class PlaylistApiTests {
             assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM playlist_items", Int::class.java))
             assertEquals(2, api.get("/tracks").bodyAt(200)["total"].asInt())
 
-            jdbc.update("DELETE FROM tracks WHERE id = ?", track)
-            assertEquals(listOf(otherEntry), api.entries(second))
-            assertEquals(1, api.get("/playlists").bodyAt(200)["items"].size())
+            assertEquals(listOf(track, otherTrack), api.entries(second).map { it["track"].id() })
+        }
+    }
+
+    @Test
+    fun `deleting a track removes all its playlist occurrences across restarts`(@TempDir directory: Path) {
+        val library = directory.resolve("robin.db")
+        val (first, second, expectedEntries) = TestApplications.start(library).use { app ->
+            val api = LocalApiTestClient(TestApplications.port(app))
+            val jdbc = app.getBean(JdbcTemplate::class.java)
+            val firstId = api.post("/playlists", """{"name":"First"}""").bodyAt(201).id()
+            val secondId = api.post("/playlists", """{"name":"Second"}""").bodyAt(201).id()
+            val removedTrack = api.createTrack("Midnight Walk").id()
+            val survivor = api.createTrack("River Bend").id()
+
+            api.append(firstId, removedTrack)
+            val firstSurvivor = api.append(firstId, survivor)
+            api.append(firstId, removedTrack)
+            val secondSurvivor = api.append(firstId, survivor)
+            api.append(secondId, removedTrack)
+            api.append(secondId, removedTrack)
+
+            assertEquals(204, api.delete("/tracks/$removedTrack").status)
+            assertEquals(404, api.get("/tracks/$removedTrack").status)
+            assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM playlist_items WHERE track_id = ?", Int::class.java, removedTrack,
+            ))
+            assertEquals(listOf(firstSurvivor, secondSurvivor), api.entries(firstId))
+            assertTrue(api.entries(secondId).isEmpty())
+            val appended = api.append(firstId, survivor)
+            Triple(firstId, secondId, listOf(firstSurvivor, secondSurvivor, appended))
+        }
+
+        TestApplications.start(library).use { app ->
+            val api = LocalApiTestClient(TestApplications.port(app))
+            assertEquals(expectedEntries, api.entries(first))
+            assertTrue(api.entries(second).isEmpty())
         }
     }
 

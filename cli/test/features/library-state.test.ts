@@ -56,6 +56,10 @@ describe("LibraryController", () => {
     const controller = new LibraryController({
       createTrack: async () => track,
       listTracks: () => nextPage,
+      getTrack: async () => track,
+      updateTrack: async () => track,
+      deleteTrack: async () => {},
+      setFavorite: async () => track,
     });
     const olderRefresh = controller.refresh();
     nextPage = Promise.resolve({ items: [track], total: 1, limit: 50, offset: 0 });
@@ -108,6 +112,125 @@ describe("LibraryController", () => {
       await controller.refresh();
 
       expect(controller.snapshot.problem).toBe("Robin could not complete the request.");
+    } finally {
+      service.stop();
+    }
+  });
+
+  test("search applies the trimmed query, filters the list and refresh keeps it", async () => {
+    const service = startMockTracksService();
+    try {
+      const api = createTracksApi(new LocalApiClient({ port: service.port, token: MOCK_TOKEN }));
+      await api.createTrack({ title: "Midnight Walk", artist: "North Harbor" });
+      await api.createTrack({ title: "River Bend", artist: "The Lanterns" });
+      const controller = new LibraryController(api);
+
+      await controller.search("  north  ");
+
+      expect(controller.snapshot.query).toBe("north");
+      expect(controller.snapshot.total).toBe(1);
+      expect(controller.snapshot.tracks.map((track) => track.title)).toEqual(["Midnight Walk"]);
+
+      await controller.refresh();
+      expect(controller.snapshot.query).toBe("north");
+      expect(controller.snapshot.total).toBe(1);
+
+      await controller.search("");
+      expect(controller.snapshot.query).toBe("");
+      expect(controller.snapshot.total).toBe(2);
+    } finally {
+      service.stop();
+    }
+  });
+
+  test("updateTrack saves the edit, posts a notice and refreshes", async () => {
+    const service = startMockTracksService();
+    try {
+      const api = createTracksApi(new LocalApiClient({ port: service.port, token: MOCK_TOKEN }));
+      const created = await api.createTrack({ title: "Midnight Walk", artist: "North Harbor" });
+      const controller = new LibraryController(api);
+      await controller.refresh();
+
+      const result = await controller.updateTrack(created.id, { title: "Midnight Walk (Remaster)", artist: "North Harbor" });
+
+      expect(result.ok).toBe(true);
+      expect(controller.snapshot.notice).toBe('Saved "Midnight Walk (Remaster)" by North Harbor.');
+      expect(controller.snapshot.tracks[0]?.title).toBe("Midnight Walk (Remaster)");
+      expect(controller.snapshot.problem).toBeNull();
+    } finally {
+      service.stop();
+    }
+  });
+
+  test("a rejected edit names the field and keeps the list", async () => {
+    const service = startMockTracksService();
+    try {
+      const api = createTracksApi(new LocalApiClient({ port: service.port, token: MOCK_TOKEN }));
+      const created = await api.createTrack({ title: "Midnight Walk", artist: "North Harbor" });
+      const controller = new LibraryController(api);
+      await controller.refresh();
+
+      const result = await controller.updateTrack(created.id, { title: "   ", artist: "North Harbor" });
+
+      expect(result.ok).toBe(false);
+      expect(controller.snapshot.problem).toBe("title: Enter a non-blank title.");
+      expect(controller.snapshot.tracks[0]?.title).toBe("Midnight Walk");
+    } finally {
+      service.stop();
+    }
+  });
+
+  test("deleteTrack removes the track and reports its title", async () => {
+    const service = startMockTracksService();
+    try {
+      const api = createTracksApi(new LocalApiClient({ port: service.port, token: MOCK_TOKEN }));
+      const created = await api.createTrack({ title: "Midnight Walk", artist: "North Harbor" });
+      const controller = new LibraryController(api);
+      await controller.refresh();
+
+      const result = await controller.deleteTrack(created.id);
+
+      expect(result.ok).toBe(true);
+      expect(controller.snapshot.notice).toBe('Deleted "Midnight Walk".');
+      expect(controller.snapshot.total).toBe(0);
+      expect(controller.snapshot.tracks).toEqual([]);
+    } finally {
+      service.stop();
+    }
+  });
+
+  test("deleting an unknown track surfaces the not-found detail", async () => {
+    const service = startMockTracksService();
+    try {
+      const api = createTracksApi(new LocalApiClient({ port: service.port, token: MOCK_TOKEN }));
+      const controller = new LibraryController(api);
+
+      const result = await controller.deleteTrack("00000000-0000-4000-8000-00000000ffff");
+
+      expect(result.ok).toBe(false);
+      expect(controller.snapshot.problem).toBe("No track exists with this ID.");
+    } finally {
+      service.stop();
+    }
+  });
+
+  test("toggleFavorite flips the state and reports the direction", async () => {
+    const service = startMockTracksService();
+    try {
+      const api = createTracksApi(new LocalApiClient({ port: service.port, token: MOCK_TOKEN }));
+      const created = await api.createTrack({ title: "Midnight Walk", artist: "North Harbor" });
+      const controller = new LibraryController(api);
+      await controller.refresh();
+
+      const marked = await controller.toggleFavorite(created);
+      expect(marked.ok).toBe(true);
+      expect(controller.snapshot.notice).toBe('Marked "Midnight Walk" as a favorite.');
+      expect(controller.snapshot.tracks[0]?.favorite).toBe(true);
+
+      const cleared = await controller.toggleFavorite(controller.snapshot.tracks[0]!);
+      expect(cleared.ok).toBe(true);
+      expect(controller.snapshot.notice).toBe('Removed "Midnight Walk" from favorites.');
+      expect(controller.snapshot.tracks[0]?.favorite).toBe(false);
     } finally {
       service.stop();
     }

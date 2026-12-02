@@ -18,4 +18,13 @@ class ApiJsonConfig {
             config.setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail)
         }
     }
+
+    @Bean
+    fun requireJsonBooleans() = JsonMapperBuilderCustomizer { builder ->
+        builder.withCoercionConfig(LogicalType.Boolean) { config ->
+            config.setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
+            config.setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+            config.setCoercion(CoercionInputShape.String, CoercionAction.Fail)
+        }
+    }
 }

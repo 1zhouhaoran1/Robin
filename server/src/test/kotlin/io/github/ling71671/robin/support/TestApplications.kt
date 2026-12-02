@@ -52,9 +52,12 @@ class LocalApiTestClient(port: Int, private val token: String? = "test-token") {
     fun post(path: String, body: String, contentType: String? = "application/json", auth: String? = token): TestResponse =
         send("POST", path, body, contentType, auth)
 
-    fun patch(path: String, body: String): TestResponse = send("PATCH", path, body, "application/json", token)
+    fun put(path: String, body: String, contentType: String? = "application/json", auth: String? = token): TestResponse =
+        send("PUT", path, body, contentType, auth)
 
-    fun delete(path: String): TestResponse = send("DELETE", path, null, null, token)
+    fun delete(path: String, auth: String? = token): TestResponse = send("DELETE", path, null, null, auth)
+
+    fun patch(path: String, body: String): TestResponse = send("PATCH", path, body, "application/json", token)
 
     private fun send(method: String, path: String, body: String?, contentType: String?, auth: String?): TestResponse {
         val publisher = if (body != null) HttpRequest.BodyPublishers.ofString(body) else HttpRequest.BodyPublishers.noBody()

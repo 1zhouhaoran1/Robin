@@ -1,7 +1,7 @@
 package io.github.ling71671.robin.playlists
 
+import io.github.ling71671.robin.http.UuidEditor
 import jakarta.validation.Valid
-import java.beans.PropertyEditorSupport
 import java.util.UUID
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -21,16 +21,9 @@ import org.springframework.web.bind.annotation.RestController
 @RequestMapping("/api/v1/playlists")
 class PlaylistController(private val service: PlaylistService) {
 
-    private val uuidPattern = Regex(UUID_PATTERN)
-
     @InitBinder("playlistId", "itemId")
     fun bindIds(binder: WebDataBinder) {
-        binder.registerCustomEditor(UUID::class.java, object : PropertyEditorSupport() {
-            override fun setAsText(text: String) {
-                require(uuidPattern.matches(text))
-                value = UUID.fromString(text)
-            }
-        })
+        binder.registerCustomEditor(UUID::class.java, UuidEditor())
     }
 
     @GetMapping

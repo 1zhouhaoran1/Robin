@@ -80,7 +80,8 @@ paths:
       description: |
         Return the selected page in descending creation time, then descending
         track ID for equal timestamps. The items and total are from the same
-        read snapshot.
+        read snapshot. When q is present, only matching tracks are returned
+        and total counts the matches before paging.
       parameters:
         - name: limit
           in: query
@@ -98,6 +99,18 @@ paths:
             minimum: 0
             maximum: 2147483647
             default: 0
+        - name: q
+          in: query
+          description: |
+            Search text matched against title and artist, case-insensitively,
+            as a substring. Runs of whitespace, including full-width and
+            nonbreaking spaces, count as one space on both sides. A query without a non-whitespace character is
+            rejected.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+            pattern: '\S'
       responses:
         '200':
           description: A page of tracks. An empty library returns an empty items array.
@@ -124,7 +137,7 @@ paths:
                     offset: 0
                     total: 0
         '400':
-          description: Invalid pagination.
+          description: Invalid pagination or search text.
           content:
             application/problem+json:
               schema:
@@ -139,6 +152,162 @@ paths:
                     message: Choose a value from 1 to 100.
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tracks/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: ID of a track in the local library.
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Tracks]
+      operationId: getTrack
+      summary: Read one track
+      responses:
+        '200':
+          description: The stored track.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Track'
+              examples:
+                stored:
+                  $ref: '#/components/examples/Track'
+        '400':
+          $ref: '#/components/responses/InvalidTrackId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/TrackNotFound'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [Tracks]
+      operationId: updateTrack
+      summary: Edit a track's title and artist
+      description: |
+        Replace the title and artist with the supplied values, trimmed like a
+        creation. The favorite state, creation time and list position are kept.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTrackRequest'
+            example:
+              title: Midnight Walk (Remaster)
+              artist: North Harbor
+      responses:
+        '200':
+          description: The updated track, as a later read returns it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Track'
+        '400':
+          description: Invalid track ID or invalid track fields.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              example:
+                type: urn:robin:problem:invalid-request
+                title: Invalid request
+                status: 400
+                detail: Check the supplied fields.
+                errors:
+                  - field: title
+                    message: Enter a non-blank title.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/TrackNotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Tracks]
+      operationId: deleteTrack
+      summary: Remove a track from the library
+      description: |
+        Delete the track and remove every occurrence from local playlists.
+        Other entries keep their order. Reading or deleting an unknown track ID
+        returns 404.
+      responses:
+        '204':
+          description: The track and all of its playlist entries were deleted.
+        '400':
+          $ref: '#/components/responses/InvalidTrackId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/TrackNotFound'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tracks/{id}/favorite:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: ID of a track in the local library.
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [Tracks]
+      operationId: setTrackFavorite
+      summary: Set a track's favorite state
+      description: |
+        Store the supplied favorite state. Setting the state the track already
+        has succeeds and changes nothing. The state survives a service restart.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetFavoriteRequest'
+            example:
+              favorite: true
+      responses:
+        '200':
+          description: The track with its stored favorite state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Track'
+        '400':
+          description: Invalid track ID or favorite value.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              example:
+                type: urn:robin:problem:invalid-request
+                title: Invalid request
+                status: 400
+                detail: Check the supplied fields.
+                errors:
+                  - field: favorite
+                    message: Choose true or false.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/TrackNotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '503':
           $ref: '#/components/responses/TemporarilyUnavailable'
         '500':
@@ -845,6 +1014,22 @@ components:
           $ref: '#/components/schemas/TrackText'
         artist:
           $ref: '#/components/schemas/TrackText'
+    UpdateTrackRequest:
+      type: object
+      additionalProperties: false
+      required: [title, artist]
+      properties:
+        title:
+          $ref: '#/components/schemas/TrackText'
+        artist:
+          $ref: '#/components/schemas/TrackText'
+    SetFavoriteRequest:
+      type: object
+      additionalProperties: false
+      required: [favorite]
+      properties:
+        favorite:
+          type: boolean
     Track:
       type: object
       required: [id, title, artist, favorite, createdAt]
@@ -1023,6 +1208,31 @@ components:
             title: Music platform unavailable
             status: 503
             detail: Try starting platform sign-in again later.
+    InvalidTrackId:
+      description: The path does not carry a valid track ID.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:invalid-request
+            title: Invalid request
+            status: 400
+            detail: Check the supplied fields.
+            errors:
+              - field: id
+                message: Use a track ID from the library.
+    TrackNotFound:
+      description: No track exists with this ID.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:not-found
+            title: Not found
+            status: 404
+            detail: No track exists with this ID.
     Unauthorized:
       description: The local API bearer token is missing or invalid.
       headers:

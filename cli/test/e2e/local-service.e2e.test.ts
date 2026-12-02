@@ -16,6 +16,15 @@ import { waitForLibrary } from "../support/wait-for-library";
 
 const jar = resolveServerJar();
 
+/** The real service can take longer to respond than a test renderer's frame budget. */
+async function waitForTui(predicate: () => boolean, description: string): Promise<void> {
+  const deadline = performance.now() + 8_000;
+  while (!predicate()) {
+    if (performance.now() > deadline) throw new Error("Timed out waiting for " + description);
+    await Bun.sleep(20);
+  }
+}
+
 describe.skipIf(jar === null)("local service, end to end", () => {
   test(
     "the CLI saves a track and the TUI shows it after restarting the service",
@@ -71,6 +80,145 @@ describe.skipIf(jar === null)("local service, end to end", () => {
       }
     },
     90_000,
+  );
+
+  test(
+    "library edits, favorites and deletion from the TUI survive a service restart",
+    async () => {
+      const previousLibrary = process.env.ROBIN_LIBRARY_PATH;
+      const directory = mkdtempSync(path.join(tmpdir(), "robin-manage-e2e-"));
+      process.env.ROBIN_LIBRARY_PATH = path.join(directory, "robin.db");
+      try {
+        const first = await startLocalService();
+        let keptId: string;
+        let removedId: string;
+        let createdAt: string;
+        let playlistItemsPath: string;
+        try {
+          const client = new LocalApiClient({ port: first.port, token: first.token });
+          const api = createTracksApi(client);
+          const kept = await api.createTrack({ title: "Midnight Walk", artist: "North Harbor" });
+          const removed = await api.createTrack({ title: "Removed Track", artist: "A" });
+          keptId = kept.id;
+          removedId = removed.id;
+          createdAt = kept.createdAt;
+          const playlist = await client.request<{ id: string }>({
+            method: "POST", path: "/playlists", body: { name: "Evening Walk" },
+          });
+          playlistItemsPath = "/playlists/" + playlist.id + "/items";
+          for (const trackId of [removedId, keptId, removedId]) {
+            await client.request({ method: "POST", path: playlistItemsPath, body: { trackId } });
+          }
+
+          const setup = await createTestRenderer({ width: 80, height: 20 });
+          const app = mountLibraryApp(setup.renderer, api);
+          const keys = setup.mockInput;
+          try {
+            await waitForLibrary(app.controller);
+            keys.pressKey("/");
+            await keys.typeText("midnight");
+            keys.pressEnter();
+            await waitForTui(
+              () => !app.controller.snapshot.loading && app.controller.snapshot.tracks[0]?.id === keptId,
+              "the search result",
+            );
+
+            keys.pressKey("e");
+            await keys.typeText(" (Remaster)");
+            keys.pressEnter();
+            keys.pressEnter();
+            await waitForTui(
+              () => !app.controller.snapshot.loading &&
+                app.controller.snapshot.tracks[0]?.title === "Midnight Walk (Remaster)" &&
+                setup.renderer.currentFocusedRenderable?.id === "track-list",
+              "the saved edit",
+            );
+            keys.pressKey("f");
+            await waitForTui(
+              () => !app.controller.snapshot.loading && app.controller.snapshot.tracks[0]?.favorite === true,
+              "the favorite marker",
+            );
+
+            keys.pressKey("/");
+            keys.pressEscape();
+            await waitForTui(
+              () => !app.controller.snapshot.loading && app.controller.snapshot.query === "",
+              "the cleared search",
+            );
+            keys.pressKey("/");
+            await keys.typeText("removed");
+            keys.pressEnter();
+            await waitForTui(
+              () => !app.controller.snapshot.loading && app.controller.snapshot.tracks[0]?.id === removedId,
+              "the track to delete",
+            );
+
+            keys.pressKey("d");
+            keys.pressKey("d");
+            keys.pressKey("\x1b[100;1:2u");
+            await setup.flush();
+            expect(setup.captureCharFrame()).toContain("y: confirm");
+            expect(setup.captureCharFrame()).toContain("Delete from library and all local playlists");
+            expect((await api.getTrack(removedId)).title).toBe("Removed Track");
+            keys.pressTab();
+            await waitForTui(() => setup.renderer.currentFocusedRenderable?.id === "track-search", "search focus");
+            keys.pressTab({ shift: true });
+            await waitForTui(() => setup.renderer.currentFocusedRenderable?.id === "track-list", "list focus");
+            keys.pressKey("y");
+            expect((await api.getTrack(removedId)).title).toBe("Removed Track");
+
+            keys.pressKey("d");
+            keys.pressKey("y");
+            await waitForTui(() => !app.controller.snapshot.loading && app.controller.snapshot.total === 0, "deletion");
+            expect((await api.listTracks()).total).toBe(1);
+          } finally {
+            app.destroy();
+            await setup.dispose();
+          }
+        } finally {
+          await first.stop();
+        }
+        expect(await first.exited).toBe(0);
+
+        const second = await startLocalService();
+        try {
+          const client = new LocalApiClient({ port: second.port, token: second.token });
+          const api = createTracksApi(client);
+          const page = await api.listTracks();
+          expect(page.total).toBe(1);
+          expect(page.items[0]).toMatchObject({
+            id: keptId,
+            title: "Midnight Walk (Remaster)",
+            artist: "North Harbor",
+            favorite: true,
+            createdAt,
+          });
+          expect((await api.listTracks({ q: "REMASTER" })).total).toBe(1);
+          const setup = await createTestRenderer({ width: 80, height: 20 });
+          const app = mountLibraryApp(setup.renderer, api);
+          try {
+            await waitForLibrary(app.controller);
+            await setup.flush();
+            expect(setup.captureCharFrame()).toContain("♥ Midnight Walk (Remaster)");
+          } finally {
+            app.destroy();
+            await setup.dispose();
+          }
+          const missing = await api.getTrack(removedId).catch((caught: unknown) => caught);
+          expect(missing).toBeInstanceOf(LocalApiProblem);
+          expect((missing as LocalApiProblem).status).toBe(404);
+          const playlist = await client.request<{ items: { track: { id: string } }[] }>({ path: playlistItemsPath });
+          expect(playlist.items.map((item) => item.track.id)).toEqual([keptId]);
+        } finally {
+          await second.stop();
+        }
+      } finally {
+        if (previousLibrary === undefined) delete process.env.ROBIN_LIBRARY_PATH;
+        else process.env.ROBIN_LIBRARY_PATH = previousLibrary;
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+    120_000,
   );
 
   test(

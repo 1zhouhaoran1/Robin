@@ -3,7 +3,8 @@ import type { Track, TrackPage } from "../../src/api/tracks";
 /**
  * An in-memory stand-in for the Kotlin service that follows the track contract from
  * `openapi/robin-v1.yaml`: bearer auth, field validation with field errors, newest-first
- * paging and RFC 9457 problem responses. Used by tests with synthetic data only.
+ * paging, search, editing, deletion, favorites and RFC 9457 problem responses. Used by
+ * tests with synthetic data only.
  */
 
 export const MOCK_TOKEN = "test-token";
@@ -25,6 +26,13 @@ export interface MockTracksService {
   stop(): void;
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The contract's search form: trimmed, lowercased, whitespace runs collapsed. */
+function normalize(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 /** Starts the mock service; pass a port to bring it back where a previous one stopped. */
 export function startMockTracksService(port: number = 0): MockTracksService {
   const requests: RecordedRequest[] = [];
@@ -37,7 +45,7 @@ export function startMockTracksService(port: number = 0): MockTracksService {
     port,
     async fetch(request) {
       const url = new URL(request.url);
-      const body = request.method === "GET" ? null : await request.text();
+      const body = request.method === "GET" || request.method === "DELETE" ? null : await request.text();
       requests.push({
         method: request.method,
         path: url.pathname,
@@ -57,57 +65,150 @@ export function startMockTracksService(port: number = 0): MockTracksService {
           { status: 401, headers: { "Content-Type": "application/problem+json", "WWW-Authenticate": "Bearer" } },
         );
       }
-      if (url.pathname !== "/api/v1/tracks") {
-        return problem(404, "urn:robin:problem:not-found", "Not found", "The requested resource does not exist.");
-      }
-      if (request.method === "POST") {
-        if (!request.headers.get("content-type")?.startsWith("application/json")) {
-          return problem(415, "urn:robin:problem:unsupported-media-type", "Unsupported media type", "Send the request body as application/json.");
-        }
-        let input: unknown;
-        try {
-          input = JSON.parse(body ?? "");
-        } catch {
-          return problem(400, "urn:robin:problem:invalid-request", "Invalid request", "The request body must be valid JSON.");
-        }
-        const errors = validate(input);
-        if (errors.length > 0) return invalidRequest(errors);
 
-        sequence += 1;
-        const track: Track = {
-          id: `00000000-0000-4000-8000-${String(sequence).padStart(12, "0")}`,
-          title: (input as { title: string }).title.trim(),
-          artist: (input as { artist: string }).artist.trim(),
-          favorite: false,
-          createdAt: new Date(Date.UTC(2026, 11, 1, 10, 15, sequence)).toISOString(),
-        };
-        tracks.unshift(track);
-        return Response.json(track, { status: 201 });
+      const itemMatch = /^\/api\/v1\/tracks\/([^/]+)$/.exec(url.pathname);
+      const favoriteMatch = /^\/api\/v1\/tracks\/([^/]+)\/favorite$/.exec(url.pathname);
+      if (url.pathname === "/api/v1/tracks") {
+        return collection(request.method, url, body);
       }
-      if (request.method === "GET") {
-        const limit = url.searchParams.get("limit");
-        const offset = url.searchParams.get("offset");
-        const errors: { field: string; message: string }[] = [];
-        const limitValue = limit === null ? 50 : Number(limit);
-        const offsetValue = offset === null ? 0 : Number(offset);
-        if (limit !== null && (!/^\d+$/.test(limit) || limitValue < 1 || limitValue > 100)) {
-          errors.push({ field: "limit", message: "Choose a value from 1 to 100." });
-        }
-        if (offset !== null && (!/^\d+$/.test(offset))) {
-          errors.push({ field: "offset", message: "Choose a value of 0 or more." });
-        }
-        if (errors.length > 0) return invalidRequest(errors);
-        const page: TrackPage = {
-          items: tracks.slice(offsetValue, offsetValue + limitValue),
-          limit: limitValue,
-          offset: offsetValue,
-          total: tracks.length,
-        };
-        return Response.json(page);
+      if (itemMatch !== null) {
+        return item(request.method, itemMatch[1] as string, request.headers.get("content-type"), body);
       }
-      return problem(405, "urn:robin:problem:method-not-allowed", "Method not allowed", "Use GET or POST.");
+      if (favoriteMatch !== null) {
+        return favorite(request.method, favoriteMatch[1] as string, request.headers.get("content-type"), body);
+      }
+      return problem(404, "urn:robin:problem:not-found", "Not found", "The requested resource does not exist.");
     },
   });
+
+  function collection(method: string, url: URL, body: string | null): Response {
+    if (method === "POST") {
+      const parsed = parseJsonBody(body);
+      if (parsed instanceof Response) return parsed;
+      const errors = validateTextFields(parsed);
+      if (errors.length > 0) return invalidRequest(errors);
+
+      sequence += 1;
+      const track: Track = {
+        id: `00000000-0000-4000-8000-${String(sequence).padStart(12, "0")}`,
+        title: (parsed as { title: string }).title.trim(),
+        artist: (parsed as { artist: string }).artist.trim(),
+        favorite: false,
+        createdAt: new Date(Date.UTC(2026, 11, 1, 10, 15, sequence)).toISOString(),
+      };
+      tracks.unshift(track);
+      return Response.json(track, { status: 201 });
+    }
+    if (method === "GET") {
+      const limit = url.searchParams.get("limit");
+      const offset = url.searchParams.get("offset");
+      const q = url.searchParams.get("q");
+      const errors: { field: string; message: string }[] = [];
+      const limitValue = limit === null ? 50 : Number(limit);
+      const offsetValue = offset === null ? 0 : Number(offset);
+      if (limit !== null && (!/^\d+$/.test(limit) || limitValue < 1 || limitValue > 100)) {
+        errors.push({ field: "limit", message: "Choose a value from 1 to 100." });
+      }
+      if (offset !== null && (!/^\d+$/.test(offset))) {
+        errors.push({ field: "offset", message: "Choose a value of 0 or more." });
+      }
+      if (q !== null && (q.trim().length === 0 || q.length > 200)) {
+        errors.push({ field: "q", message: q.trim().length === 0 ? "Enter a non-blank search." : "Use at most 200 characters." });
+      }
+      if (errors.length > 0) return invalidRequest(errors);
+      const matches = q === null ? tracks : tracks.filter((track) => matchesSearch(track, q));
+      const page: TrackPage = {
+        items: matches.slice(offsetValue, offsetValue + limitValue),
+        limit: limitValue,
+        offset: offsetValue,
+        total: matches.length,
+      };
+      return Response.json(page);
+    }
+    return problem(405, "urn:robin:problem:method-not-allowed", "Method not allowed", "Use GET or POST.");
+  }
+
+  function item(method: string, id: string, contentType: string | null, body: string | null): Response {
+    if (!UUID_PATTERN.test(id)) {
+      return invalidRequest([{ field: "id", message: "Use a track ID from the library." }]);
+    }
+    const index = tracks.findIndex((track) => track.id === id);
+    if (method === "GET") {
+      return index < 0 ? trackNotFound() : Response.json(tracks[index]);
+    }
+    if (method === "PUT") {
+      if (!contentType?.startsWith("application/json")) {
+        return problem(415, "urn:robin:problem:unsupported-media-type", "Unsupported media type", "Send the request body as application/json.");
+      }
+      const parsed = parseJsonBody(body);
+      if (parsed instanceof Response) return parsed;
+      const errors = validateTextFields(parsed);
+      if (errors.length > 0) return invalidRequest(errors);
+      if (index < 0) return trackNotFound();
+      const updated: Track = {
+        ...(tracks[index] as Track),
+        title: (parsed as { title: string }).title.trim(),
+        artist: (parsed as { artist: string }).artist.trim(),
+      };
+      tracks[index] = updated;
+      return Response.json(updated);
+    }
+    if (method === "DELETE") {
+      if (index < 0) return trackNotFound();
+      tracks.splice(index, 1);
+      return new Response(null, { status: 204 });
+    }
+    return problem(405, "urn:robin:problem:method-not-allowed", "Method not allowed", "Use GET, PUT or DELETE.");
+  }
+
+  function favorite(method: string, id: string, contentType: string | null, body: string | null): Response {
+    if (method !== "PUT") {
+      return problem(405, "urn:robin:problem:method-not-allowed", "Method not allowed", "Use PUT.");
+    }
+    if (!UUID_PATTERN.test(id)) {
+      return invalidRequest([{ field: "id", message: "Use a track ID from the library." }]);
+    }
+    if (!contentType?.startsWith("application/json")) {
+      return problem(415, "urn:robin:problem:unsupported-media-type", "Unsupported media type", "Send the request body as application/json.");
+    }
+    const parsed = parseJsonBody(body);
+    if (parsed instanceof Response) return parsed;
+    const errors: { field: string; message: string }[] = [];
+    if (typeof parsed !== "object" || parsed === null) {
+      errors.push({ field: "body", message: "Send a JSON object." });
+    } else {
+      const record = parsed as Record<string, unknown>;
+      if (typeof record.favorite !== "boolean") {
+        errors.push({ field: "favorite", message: "Choose true or false." });
+      }
+      for (const key of Object.keys(record)) {
+        if (key !== "favorite") errors.push({ field: key, message: "Remove this unknown field." });
+      }
+    }
+    if (errors.length > 0) return invalidRequest(errors);
+    const index = tracks.findIndex((track) => track.id === id);
+    if (index < 0) return trackNotFound();
+    const updated: Track = { ...(tracks[index] as Track), favorite: (parsed as { favorite: boolean }).favorite };
+    tracks[index] = updated;
+    return Response.json(updated);
+  }
+
+  function matchesSearch(track: Track, q: string): boolean {
+    const needle = normalize(q);
+    return normalize(track.title).includes(needle) || normalize(track.artist).includes(needle);
+  }
+
+  function parseJsonBody(body: string | null): unknown | Response {
+    try {
+      return JSON.parse(body ?? "");
+    } catch {
+      return problem(400, "urn:robin:problem:invalid-request", "Invalid request", "The request body must be valid JSON.");
+    }
+  }
+
+  function trackNotFound(): Response {
+    return problem(404, "urn:robin:problem:not-found", "Not found", "No track exists with this ID.");
+  }
 
   return {
     port: server.port as number,
@@ -131,7 +232,7 @@ export function closedPort(): number {
   return port;
 }
 
-function validate(input: unknown): { field: string; message: string }[] {
+function validateTextFields(input: unknown): { field: string; message: string }[] {
   const errors: { field: string; message: string }[] = [];
   if (typeof input !== "object" || input === null) {
     return [{ field: "body", message: "Send a JSON object." }];

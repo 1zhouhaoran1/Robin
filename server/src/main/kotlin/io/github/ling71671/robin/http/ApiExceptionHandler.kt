@@ -61,9 +61,16 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
     ): ResponseEntity<Any> {
         val fieldError = when (val cause = ex.cause) {
             is UnrecognizedPropertyException -> FieldValidationError(cause.propertyName, "Remove this unknown field.")
-            is MismatchedInputException -> cause.path.lastOrNull()?.propertyName
-                ?.takeIf { cause.targetType == String::class.java }
-                ?.let { FieldValidationError(it, "Enter a text value.") }
+            is MismatchedInputException -> {
+                val field = cause.path.lastOrNull()?.propertyName
+                when {
+                    field === null -> null
+                    cause.targetType == String::class.java -> FieldValidationError(field, "Enter a text value.")
+                    cause.targetType == Boolean::class.javaObjectType || cause.targetType == Boolean::class.javaPrimitiveType ->
+                        FieldValidationError(field, "Choose true or false.")
+                    else -> null
+                }
+            }
             else -> null
         }
         return if (fieldError != null) {
@@ -99,6 +106,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
         val message = when (name) {
             "limit" -> "Choose a whole number from 1 to 100."
             "offset" -> "Choose a whole number of 0 or more."
+            "id" -> "Use a track ID from the library."
             "playlistId", "itemId" -> "Enter a UUID."
             else -> "Choose a whole number."
         }
