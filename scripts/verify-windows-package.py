@@ -243,8 +243,13 @@ def press(text, wait=0.25):
     time.sleep(wait)
 
 
-ok = read_until(lambda t: "Midnight Walk" in t and "Library" in t, 60, "TUI startup")
-check("TUI starts and opens the local library", ok)
+ok = read_until(lambda t: "Local playlists" in t and "Create a playlist" in t, 60, "TUI startup")
+check("TUI starts in Playlists and opens the local catalog", ok)
+
+if ok:
+    press("2")
+    ok = read_until(lambda t: "Midnight Walk" in t and "Library" in t, 30, "open library")
+    check("2 opens the local library", ok)
 
 if ok:
     press("a")

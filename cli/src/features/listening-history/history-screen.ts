@@ -1,5 +1,6 @@
 import { BoxRenderable, SelectRenderable, TextRenderable, type CliRenderer, type KeyEvent } from "@opentui/core";
 import type { ListeningEventPage, ListeningHistoryApi } from "../../api/listening-history";
+import { palette, selectTheme } from "../../tui/theme";
 import { describeError } from "../library/library-state";
 
 const PAGE_SIZE = 50;
@@ -16,8 +17,9 @@ export function createHistoryScreen(
     height: "100%",
     padding: 1,
   });
-  const heading = new TextRenderable(renderer, { content: "Listening history", fg: "#7ad0ff" });
+  const heading = new TextRenderable(renderer, { content: "Listening history", fg: palette.ink });
   const list = new SelectRenderable(renderer, {
+    ...selectTheme,
     id: "history-list",
     flexGrow: 1,
     minHeight: 3,
@@ -25,10 +27,10 @@ export function createHistoryScreen(
     showDescription: true,
     showSelectionIndicator: true,
   });
-  const pageHelp = new TextRenderable(renderer, { content: "", fg: "#8a8a8a" });
+  const pageHelp = new TextRenderable(renderer, { content: "", fg: palette.muted });
   pageHelp.visible = false;
   const status = new TextRenderable(renderer, { content: "" });
-  const help = new TextRenderable(renderer, { content: "Esc: library  r: refresh  q: quit", fg: "#8a8a8a" });
+  const help = new TextRenderable(renderer, { content: "Esc: library  r: refresh  q: quit", fg: palette.muted });
   root.add(heading);
   root.add(list);
   root.add(pageHelp);
@@ -42,7 +44,7 @@ export function createHistoryScreen(
     if (pending) return;
     pending = true;
     status.content = "Loading listening history...";
-    status.fg = "#8a8a8a";
+    status.fg = palette.muted;
     try {
       const next = await api.listEvents({ limit: PAGE_SIZE, offset });
       if (root.isDestroyed || renderer.isDestroyed) return;
@@ -63,14 +65,14 @@ export function createHistoryScreen(
     } catch (error) {
       if (root.isDestroyed || renderer.isDestroyed) return;
       status.content = describeError(error);
-      status.fg = "#ff7a7a";
+      status.fg = palette.problem;
     } finally {
       pending = false;
     }
   }
 
   const onKeypress = (key: KeyEvent): void => {
-    if (key.ctrl || key.meta || key.option || key.shift || key.super || key.hyper) return;
+    if (!root.visible || root.isDestroyed || key.defaultPrevented || key.ctrl || key.meta || key.option || key.shift || key.super || key.hyper) return;
     switch (key.name) {
       case "escape":
         options.onBack();
@@ -94,11 +96,11 @@ export function createHistoryScreen(
     key.preventDefault();
   };
   renderer.keyInput.on("keypress", onKeypress);
-  list.focus();
-  void load(0);
+  root.visible = false;
 
   return {
     root,
+    show() { root.visible = true; list.focus(); void load(page?.offset ?? 0); },
     destroy() {
       renderer.keyInput.off("keypress", onKeypress);
       root.destroyRecursively();
