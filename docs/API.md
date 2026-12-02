@@ -1,6 +1,6 @@
 # Robin V0.1 API
 
-The local API supports track and playlist management and music platform sign-in. Saved tracks, playlists, and reusable platform credentials live on the user's device. [OpenAPI contract](../openapi/robin-v1.yaml)
+The local API supports track and playlist management, listening history, and music platform sign-in. Saved tracks, playlists, listening events, and reusable platform credentials live on the user's device. [OpenAPI contract](../openapi/robin-v1.yaml)
 
 The CLI starts the Kotlin service on `127.0.0.1` and uses the port assigned at launch. Send the local launch token as `Authorization: Bearer <local-token>` with each request.
 
@@ -90,6 +90,24 @@ The favorite body is a JSON object with one required boolean field. Setting the 
 
 Edits and favorite states persist in the library across service restarts. The TUI exposes these operations as `e` (edit), `d` (delete), `f` (favorite) and `/` (search) from the track list. Press `y` to confirm a deletion or Escape to cancel. Page Up and Page Down switch pages in the library and search results.
 
+## Listening history
+
+Send `POST /api/v1/listening-events` with an `application/json` body containing the saved track ID as `trackId`. The service returns `201 Created` with the recorded listen.
+
+```json
+{
+  "id": 1,
+  "trackId": "b99e8df1-3ba3-4b36-9876-09ae09a36410",
+  "title": "Midnight Walk",
+  "artist": "North Harbor",
+  "recordedAt": "2026-12-01T10:15:00Z"
+}
+```
+
+A malformed or missing track ID returns `400`. A well-formed ID for an unknown or deleted track returns `404`. Each successful request adds one event. Check the history before retrying after a timeout.
+
+Send `GET /api/v1/listening-events` to read newest first, with descending IDs breaking timestamp ties. The result contains `items`, `limit`, `offset`, and `total`. The limit defaults to 50 (range 1–100), the offset defaults to 0, and the total counts all events before paging. Editing a track leaves past events as recorded. Deleting a track sets `trackId` to `null` and retains the recorded title, artist, and time.
+
 ## Errors
 
 The API sends errors as `application/problem+json`. When the service cannot be reached, the CLI reports a connection failure.
@@ -99,7 +117,7 @@ The API sends errors as `application/problem+json`. When the service cannot be r
 | `400` | Malformed JSON, invalid track fields, invalid pagination, or an invalid search or track ID. |
 | `401` | Missing or invalid local launch token. |
 | `404` | No track exists with the requested ID. |
-| `415` | A track write received an unsupported content type. |
+| `415` | A write that requires JSON received an unsupported content type. |
 | `503` | The running service cannot access the library temporarily. |
 | `500` | The service encountered an unexpected error. |
 

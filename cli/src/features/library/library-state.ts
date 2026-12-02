@@ -1,4 +1,5 @@
 import { LocalApiProblem, LocalServiceUnavailableError } from "../../api/client";
+import type { ListeningHistoryApi } from "../../api/listening-history";
 import type { Track, TracksApi } from "../../api/tracks";
 
 /** What the library view shows. Rendered by the screen; owned here so it can be tested without a terminal. */
@@ -147,6 +148,16 @@ export class LibraryController {
     } catch (error) {
       this.set({ problem: describeError(error) });
       return { ok: false, error };
+    }
+  }
+
+  async recordListen(history: ListeningHistoryApi, trackId: string): Promise<void> {
+    this.set({ notice: null, problem: null });
+    try {
+      const event = await history.recordListen(trackId);
+      this.set({ notice: `Recorded a listen for "${event.title}" by ${event.artist}.` });
+    } catch (error) {
+      this.set({ problem: describeError(error) });
     }
   }
 

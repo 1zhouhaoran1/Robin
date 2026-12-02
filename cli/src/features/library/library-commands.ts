@@ -1,14 +1,8 @@
 import type { TracksApi } from "../../api/tracks";
 import { LocalApiProblem } from "../../api/client";
 
-export const USAGE = `Usage: robin <command>
-
-Commands:
-  track list [--limit N] [--offset N]     List saved tracks as JSON (newest first)
-  track add <title> <artist>              Add a track and print it as JSON
-
-Run robin without arguments in an interactive terminal to open the TUI.
-Data goes to stdout; errors go to stderr with exit code 1.`;
+export const TRACK_COMMANDS = `  track list [--limit N] [--offset N]     List saved tracks as JSON (newest first)
+  track add <title> <artist>              Add a track and print it as JSON`;
 
 export type ParsedCommand =
   | { readonly kind: "track-list"; readonly limit?: number; readonly offset?: number }

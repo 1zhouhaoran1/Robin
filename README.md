@@ -33,6 +33,12 @@ pnpm start track add "Midnight Walk" "North Harbor"
 
 The client finds the archive at `server/build/libs/robin-server.jar`, or where `ROBIN_SERVER_JAR` points. It starts the service with a per-launch token passed over the child's stdin, reads the bound port from a `robin-ready <port>` line on the child's stdout, and stops the service on exit by closing that stdin. The library lives in the user's Robin application-data directory; set `ROBIN_LIBRARY_PATH` to keep it elsewhere.
 
+### Listening history
+
+Select a track in the library and press `l` to record a listen. Press `h` to view history and Escape to return to the library. Each entry shows the title, artist, and UTC time captured when it was recorded. The latest entries appear first and stay in history after the track is deleted.
+
+From `cli/`, run `pnpm start history record <track-id>` to record a listen from the command line. Use an ID from `pnpm start track list`.
+
 ### NetEase Cloud Music
 
 Run these commands from `cli/` after building the service archive.

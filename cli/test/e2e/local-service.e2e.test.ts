@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { LocalApiClient, LocalApiProblem } from "../../src/api/client";
+import { createListeningHistoryApi, type ListeningEvent } from "../../src/api/listening-history";
 import { createTracksApi } from "../../src/api/tracks";
 import { resolveServerJar, startLocalService } from "../../src/runtime/local-service";
 import { mountLibraryApp } from "../../src/tui/app";
@@ -17,9 +18,9 @@ import { waitForLibrary } from "../support/wait-for-library";
 const jar = resolveServerJar();
 
 /** The real service can take longer to respond than a test renderer's frame budget. */
-async function waitForTui(predicate: () => boolean, description: string): Promise<void> {
+async function waitForTui(predicate: () => boolean | Promise<boolean>, description: string): Promise<void> {
   const deadline = performance.now() + 8_000;
-  while (!predicate()) {
+  while (!await predicate()) {
     if (performance.now() > deadline) throw new Error("Timed out waiting for " + description);
     await Bun.sleep(20);
   }
@@ -209,6 +210,107 @@ describe.skipIf(jar === null)("local service, end to end", () => {
           expect((missing as LocalApiProblem).status).toBe(404);
           const playlist = await client.request<{ items: { track: { id: string } }[] }>({ path: playlistItemsPath });
           expect(playlist.items.map((item) => item.track.id)).toEqual([keptId]);
+        } finally {
+          await second.stop();
+        }
+      } finally {
+        if (previousLibrary === undefined) delete process.env.ROBIN_LIBRARY_PATH;
+        else process.env.ROBIN_LIBRARY_PATH = previousLibrary;
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+    120_000,
+  );
+
+  test(
+    "explicit and TUI listens remain newest first after deleting the track and restarting",
+    async () => {
+      const directory = mkdtempSync(path.join(tmpdir(), "robin-history-e2e-"));
+      const previousLibrary = process.env.ROBIN_LIBRARY_PATH;
+      process.env.ROBIN_LIBRARY_PATH = path.join(directory, "robin.db");
+      try {
+        const first = await startLocalService();
+        let recorded: readonly ListeningEvent[];
+        try {
+          const client = new LocalApiClient({ port: first.port, token: first.token });
+          const tracks = createTracksApi(client);
+          const history = createListeningHistoryApi(client);
+          const track = await tracks.createTrack({ title: "Midnight Walk", artist: "North Harbor" });
+          const setup = await createTestRenderer({ width: 80, height: 20 });
+          const app = mountLibraryApp(setup.renderer, tracks, { history });
+          const keys = setup.mockInput;
+          try {
+            await waitForLibrary(app.controller);
+            keys.pressKey("h");
+            await waitForTui(async () => {
+              await setup.renderOnce();
+              return setup.captureCharFrame().includes("No listens recorded yet.");
+            }, "empty history");
+            keys.pressEscape();
+            await waitForTui(() => setup.renderer.currentFocusedRenderable?.id === "track-list", "library focus");
+
+            const cli = path.join(import.meta.dir, "../../src/main.ts");
+            const command = Bun.spawn([process.execPath, cli, "history", "record", track.id], {
+              env: process.env,
+              stdout: "pipe",
+              stderr: "pipe",
+              timeout: 45_000,
+            });
+            const [stdout, stderr, exitCode] = await Promise.all([
+              new Response(command.stdout).text(),
+              new Response(command.stderr).text(),
+              command.exited,
+            ]);
+            if (exitCode !== 0) throw new Error(`history record exited with ${exitCode}: ${stderr}`);
+            const original = JSON.parse(stdout) as ListeningEvent;
+            expect(original).toMatchObject({ trackId: track.id, title: "Midnight Walk", artist: "North Harbor" });
+
+            await tracks.updateTrack(track.id, { title: "Morning Walk", artist: "South Harbor" });
+            keys.pressKey("l");
+            await waitForTui(() => app.controller.snapshot.notice?.includes("Morning Walk") === true, "the recorded listen");
+            recorded = (await history.listEvents()).items;
+            expect(recorded).toEqual([
+              expect.objectContaining({ trackId: track.id, title: "Morning Walk", artist: "South Harbor" }),
+              original,
+            ]);
+
+            keys.pressKey("d");
+            keys.pressKey("y");
+            await waitForTui(() => !app.controller.snapshot.loading && app.controller.snapshot.total === 0, "track deletion");
+            expect((await tracks.listTracks()).items).toEqual([]);
+          } finally {
+            app.destroy();
+            await setup.dispose();
+          }
+        } finally {
+          await first.stop();
+        }
+
+        const second = await startLocalService();
+        try {
+          const client = new LocalApiClient({ port: second.port, token: second.token });
+          const history = createListeningHistoryApi(client);
+          expect((await history.listEvents()).items).toEqual(recorded.map((event) => ({ ...event, trackId: null })));
+          const setup = await createTestRenderer({ width: 80, height: 20 });
+          const app = mountLibraryApp(setup.renderer, createTracksApi(client), { history });
+          try {
+            await waitForLibrary(app.controller);
+            setup.mockInput.pressKey("h");
+            await waitForTui(async () => {
+              await setup.renderOnce();
+              return setup.captureCharFrame().includes("Midnight Walk");
+            }, "the retained history");
+            const frame = setup.captureCharFrame();
+            expect(frame).toContain("Listening history");
+            expect(frame).not.toContain("Library - no tracks yet");
+            expect(frame).toContain("Morning Walk");
+            expect(frame.indexOf("Morning Walk")).toBeLessThan(frame.indexOf("Midnight Walk"));
+            expect(frame).toContain(`${recorded[0]?.recordedAt}  ·  South Harbor`);
+            expect(frame).toContain(`${recorded[1]?.recordedAt}  ·  North Harbor`);
+          } finally {
+            app.destroy();
+            await setup.dispose();
+          }
         } finally {
           await second.stop();
         }
