@@ -9,7 +9,7 @@
 | Version | V0.1 |
 | Product type | Personal Music Management Platform |
 | Primary users | Individual users |
-| Last updated | 30 November 2026 |
+| Last updated | 2 December 2026 |
 
 ---
 
@@ -98,7 +98,7 @@ Robin V0.1 has four objectives:
 - Provide a personal music library with favorite-song management.
 - Allow users to record and review listening history.
 - Support music-library data import and export, including duplicate detection and controlled merging.
-- Allow Robin users to share playlists with one another.
+- Allow Robin users to share playlists through local export files.
 
 ---
 
@@ -116,7 +116,7 @@ The goal of V0.1 is to deliver a usable first release that demonstrates the four
 | G-02 | Listening-history management | A user can record a listening event and view saved history. |
 | G-03 | Music data portability | A user can import and export supported music metadata. |
 | G-04 | Safe data consolidation | Robin can identify likely duplicates, preview import results and merge records after user confirmation. |
-| G-05 | Playlist sharing | A user can share a playlist with another Robin user, who can view or copy it. |
+| G-05 | Playlist sharing | A user can export a playlist for another Robin user to preview and import into a separate local library. |
 
 <a id="mvp-success-criteria"></a>
 ### 2.2 MVP Success Criteria
@@ -126,14 +126,12 @@ The MVP will be considered functionally successful when:
 1. A user can create and maintain a personal music library.
 2. A user can mark songs as favorites and retrieve the favorite list.
 3. A user can record a listening event and view the resulting history.
-4. A user can import data from at least one verified, supported source format.
+4. A user can sign in and import a playlist from each of the three platforms listed in [V0.1 platform coverage](#v01-platform-coverage).
 5. Robin can identify duplicate or potentially matching records during import.
 6. A user can export music records in a documented format.
-7. A user can share a playlist with another Robin user.
-8. The recipient can view the shared playlist and copy it into their own collection.
-9. Unauthorized users cannot access a private playlist through a shared-playlist link or identifier.
-
-Platform-specific support for NetEase Cloud Music, QQ Music and Kugou Music will be confirmed against available user export formats or authorized interfaces. The MVP must not claim support for a platform until its import or export path has been verified.
+7. A user can export a selected playlist as a Robin JSON v1 file.
+8. The recipient can preview and import the file into a separate local library, preserving the playlist name, track order and repeated entries.
+9. The export contains only the selected playlist and its associated track metadata. Credentials and unrelated personal records are excluded.
 
 ---
 
@@ -163,7 +161,7 @@ Typical users include:
 | Remember what was listened to | Listening-history records |
 | Move music information between services | Import and export |
 | Avoid duplicate records | Duplicate detection and merge preview |
-| Share a playlist | User-to-user playlist sharing |
+| Share a playlist | Export a Robin JSON file that another user can import |
 
 ---
 
@@ -214,7 +212,7 @@ Typical users include:
 **Main flow:**
 
 1. The user selects the import function.
-2. The user chooses a supported source or file.
+2. The user opens a supported file or signs in to a supported platform and selects an account playlist.
 3. Robin reads the records and validates the available fields.
 4. Robin compares imported records with the existing library.
 5. Robin classifies records as new, duplicate, potentially matching or invalid.
@@ -244,21 +242,16 @@ Typical users include:
 ### UC-05: Share a Playlist
 
 **Actors:** Playlist owner and recipient  
-**Preconditions:** Both users have a Robin identity, and the owner has a playlist.
+**Preconditions:** The owner has a local playlist, and the recipient has access to a separate local Robin library.
 
 **Main flow:**
 
-1. The owner opens a personal playlist.
-2. The owner selects the share function and identifies the recipient.
-3. Robin checks the recipient and the owner's permission to share the playlist.
-4. Robin creates the sharing permission.
-5. The recipient opens the shared playlist.
-6. The recipient can view its contents and copy it into their own collection.
-7. The owner can revoke access to the shared playlist.
+1. The owner selects a local playlist and exports it as a Robin JSON v1 file.
+2. The owner sends the file to the recipient through a channel of their choice.
+3. The recipient opens the file in Robin and reviews the import preview.
+4. The recipient confirms the import into their own local library.
 
-**Expected result:** The intended recipient can access the shared playlist, while users without permission cannot access it.
-
-**V0.1 sharing rule:** The shared original is read-only for the recipient. Copying creates a separate playlist owned by the recipient. Collaborative editing is outside the initial release.
+**Expected result:** The recipient has an independent local copy with the original playlist name, track order and repeated entries.
 
 ---
 
@@ -305,9 +298,12 @@ Typical users include:
 | FR-IMP-08 | The system shall report records that could not be imported and explain the reason where possible. | Must |
 | FR-IMP-09 | The system should support source-specific field mapping for verified platforms. | Should |
 
-**Initial candidate platforms:** NetEase Cloud Music, QQ Music and Kugou Music.
+<a id="v01-platform-coverage"></a>
+#### V0.1 platform coverage
 
-Platform support is conditional on the availability of a legitimate export format or authorized interface. The team must verify the format, available fields and permitted access method before implementing or advertising a platform-specific adapter.
+V0.1 requires playlist import from **NetEase Cloud Music**, **QQ Music** and **Kugou Music**. For each platform, the user signs in with the platform's QR code in OpenTUI, selects a playlist from the signed-in account, reviews the import preview and confirms the import into the local library.
+
+Verify each workflow with an authorized account and a playlist that spans multiple pages. Check that the imported entries follow the source order and that missing or failed pages produce a warning in the preview before the user confirms the import.
 
 <a id="duplicate-detection-and-merge-rules"></a>
 #### Duplicate Detection and Merge Rules
@@ -339,13 +335,10 @@ The user must confirm the import before the library is modified. Conflicting met
 | FR-PL-03 | The system shall allow a user to add saved songs to a playlist. | Must |
 | FR-PL-04 | The system shall allow a user to remove songs from a playlist. | Must |
 | FR-PL-05 | The system shall preserve the order of songs in a playlist. | Should |
-| FR-PL-06 | The system shall allow a playlist owner to share a playlist with another Robin user. | Must |
-| FR-PL-07 | The system shall allow an authorized recipient to view a shared playlist. | Must |
-| FR-PL-08 | The system shall allow a recipient to copy a shared playlist into their own collection. | Must |
-| FR-PL-09 | The system shall allow the owner to revoke playlist-sharing access. | Must |
-| FR-PL-10 | The system shall prevent users without permission from accessing a private shared playlist. | Must |
-
-A minimum user identity and authorization mechanism is required to support playlist sharing. This requirement does not imply a public social network, public profiles or a follower system.
+| FR-PL-06 | The system shall export a selected local playlist as a Robin JSON v1 file. | Must |
+| FR-PL-07 | The system shall let a recipient preview the file and confirm the import into a separate local library. | Must |
+| FR-PL-08 | The system shall preserve the playlist name, track order and repeated entries when importing the file. | Must |
+| FR-PL-10 | The exported file shall contain only the selected playlist and its associated track metadata, with credentials and unrelated personal records excluded. | Must |
 
 ---
 
@@ -355,13 +348,13 @@ A minimum user identity and authorization mechanism is required to support playl
 | ID | Area | Requirement |
 |---|---|---|
 | NFR-01 | Data integrity | Import and merge operations must preserve valid records and relationships. |
-| NFR-02 | Privacy | A user must only access personal records and shared playlists for which they have permission. |
-| NFR-03 | Security | Sharing and data-modification operations must verify the requesting user's identity and permissions. |
+| NFR-02 | Privacy | Personal records stay on the user's device unless the user explicitly exports the selected data. |
+| NFR-03 | Security | Requests to the local API must be authenticated. External playlist reads require the user's platform authorization. |
 | NFR-04 | Reliability | Invalid input and failed import operations must produce controlled errors rather than an unhandled application failure. |
 | NFR-05 | Persistence | Music records, playlists and listening history must remain available after the application restarts. |
 | NFR-06 | Maintainability | API, business logic, persistence and CLI responsibilities should be separated. |
 | NFR-07 | Usability | CLI commands, import previews and error messages should be understandable and consistent. |
-| NFR-08 | Testability | Core business rules, import logic, sharing permissions, API behavior and persistence must be testable. |
+| NFR-08 | Testability | Core business rules, import logic, playlist file round trips, API behavior and persistence must be testable. |
 | NFR-09 | Portability | The project should build from a clean repository clone using the committed Gradle Wrapper. |
 
 ---
@@ -379,7 +372,7 @@ The following issues should be considered during design and implementation.
 | Metadata conflicts | Imported records may contain different artist, album or title values. | Preview conflicts and require a defined merge policy. |
 | Import safety | A malformed file or interrupted operation may affect the library. | Validate data before writing and report failed records. |
 | Listening-history accuracy | A manually created record does not prove that audio playback occurred. | Describe V0.1 records as user-recorded listening events. |
-| Playlist permissions | A shared playlist must not become accessible to unintended users. | Check ownership, recipient identity and revocation status on every relevant request. |
+| Playlist file privacy | The sender chooses how to deliver a playlist file. | Keep platform credentials and unrelated records out of the export. |
 | Song deletion | Deleting a song may affect playlists and listening-history references. | Define and test a consistent deletion policy before implementation. |
 
 ---
@@ -395,9 +388,9 @@ The V0.1 product implementation should provide the following deliverables:
 - A CLI through which users can access the supported Robin functions.
 - Personal music-library and favorite-song management.
 - Listening-history recording and retrieval.
-- Music metadata import and export for verified formats.
+- Playlist import from all three V0.1 platforms and music metadata import and export for verified file formats.
 - Duplicate detection, import preview and user-confirmed merge.
-- Playlist creation, management and sharing between Robin users.
+- Playlist creation, management and sharing through Robin JSON files.
 
 <a id="technical-deliverables"></a>
 ### 8.2 Technical Deliverables
@@ -434,8 +427,8 @@ The following table defines the boundary of Robin V0.1.
 | Playlist creation and management | Bypassing platform access controls or DRM |
 | Metadata import and export through verified formats or authorized interfaces | Claiming unsupported direct integration with a music platform |
 | Duplicate detection and user-confirmed merging | Automatic merging of uncertain records without user confirmation |
-| Playlist sharing between Robin users | Public social network, follower system or public music community |
-| Basic user identity and permissions required for playlist sharing | Collaborative real-time playlist editing |
+| Playlist sharing between Robin users through local files | Public social network, follower system or public music community |
+| User-authorized sign-in for the three V0.1 platform imports | Robin account-based sharing, link revocation or collaborative real-time playlist editing |
 | CLI access to the supported functions | Native mobile applications |
 | Basic validation, error handling and persistent storage | Advanced music-preference analytics and recommendation features |
 
@@ -453,8 +446,8 @@ The MVP can be organized into the following implementation epics.
 | Epic 1 | Product and CLI experience | Define command structure and user flows for library, history, import/export and playlist sharing. |
 | Epic 2 | Backend and persistence | Implement the Kotlin REST API, domain model, database schema and persistent storage. |
 | Epic 3 | Music library and history | Implement music-record management, favorite status and listening-history operations. |
-| Epic 4 | Import, export and merge | Implement supported file parsing, validation, duplicate matching, import preview and export generation. |
-| Epic 5 | Playlist management and sharing | Implement playlist operations, user identity, recipient permissions, shared-playlist access and copying. |
+| Epic 4 | Import, export and merge | Implement authorized playlist import for all three V0.1 platforms, supported file parsing, validation, duplicate matching, import preview and export generation. |
+| Epic 5 | Playlist management and sharing | Implement local playlist operations and file exchange between separate Robin libraries. |
 | Epic 6 | Quality and delivery | Implement automated tests, static analysis, CI/CD, release packaging and required project evidence. |
 
 Each epic should be divided into GitHub Issues with an owner, scope, dependencies and acceptance criteria. The detailed task allocation is maintained separately in the team's collaboration plan.
@@ -496,7 +489,7 @@ A V0.1 requirement is considered complete when:
 - The change is submitted through a Pull Request and reviewed by another team member.
 - Required CI checks pass before the change is merged into the protected `main` branch.
 
-The Robin V0.1 release is ready when the in-scope product workflows have been implemented and verified, the required technical deliverables are available, and the team can demonstrate the complete application workflow.
+The Robin V0.1 release is ready when the in-scope product workflows have been implemented and verified, the required technical deliverables are available, and the team can demonstrate the complete application workflow. Release verification includes all three [platform import workflows](#v01-platform-coverage) and the [playlist file exchange](#uc-05-sharing).
 
 ---
 

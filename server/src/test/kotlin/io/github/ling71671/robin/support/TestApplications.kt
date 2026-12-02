@@ -15,13 +15,18 @@ import tools.jackson.databind.json.JsonMapper
 /** Starts the service the way the CLI will: random loopback port, explicit library path and token. */
 object TestApplications {
 
-    fun start(libraryPath: Path, token: String? = "test-token"): ConfigurableApplicationContext =
+    fun start(
+        libraryPath: Path,
+        token: String? = "test-token",
+        flywayTarget: String? = null,
+    ): ConfigurableApplicationContext =
         SpringApplication(RobinApplication::class.java).run(
             *listOfNotNull(
                 "--spring.main.banner-mode=off",
                 "--server.port=0",
                 "--robin.library-path=$libraryPath",
                 token?.let { "--robin.local-api.token=$it" },
+                flywayTarget?.let { "--spring.flyway.target=$it" },
                 "--logging.level.root=WARN",
             ).toTypedArray(),
         )
@@ -51,6 +56,8 @@ class LocalApiTestClient(port: Int, private val token: String? = "test-token") {
         send("PUT", path, body, contentType, auth)
 
     fun delete(path: String, auth: String? = token): TestResponse = send("DELETE", path, null, null, auth)
+
+    fun patch(path: String, body: String): TestResponse = send("PATCH", path, body, "application/json", token)
 
     private fun send(method: String, path: String, body: String?, contentType: String?, auth: String?): TestResponse {
         val publisher = if (body != null) HttpRequest.BodyPublishers.ofString(body) else HttpRequest.BodyPublishers.noBody()

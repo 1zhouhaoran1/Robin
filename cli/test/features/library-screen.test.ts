@@ -290,7 +290,9 @@ describe("library screen", () => {
 
     await setup.mockInput.pressKey("d");
     await setup.flush();
-    expect(frame()).toContain('y: confirm  Esc: cancel  Delete "Midnight Walk"?');
+    expect(frame()).toContain("y: confirm  Esc: cancel");
+    expect(frame()).toContain("Delete from library and all local playlists");
+    expect(frame()).toContain('"Midnight Walk"');
     await setup.mockInput.pressKey("d");
     await setup.mockInput.pressKey("\x1b[100;1:2u"); // Kitty reports an automatic repeat of d.
     expect(service.requests.filter((request) => request.method === "DELETE")).toHaveLength(0);
@@ -340,7 +342,9 @@ describe("library screen", () => {
 
     await setup.mockInput.pressKey("d");
     await setup.flush();
-    expect(frame()).toContain('y: confirm  Esc: cancel  Delete "Midnight Walk"?');
+    expect(frame()).toContain("y: confirm  Esc: cancel");
+    expect(frame()).toContain("Delete from library and all local playlists");
+    expect(frame()).toContain('"Midnight Walk"');
     expect(service.requests.filter((request) => request.method === "DELETE")).toHaveLength(0);
   });
 

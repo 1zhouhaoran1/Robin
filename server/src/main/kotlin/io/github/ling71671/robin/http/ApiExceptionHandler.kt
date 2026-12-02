@@ -1,6 +1,5 @@
 package io.github.ling71671.robin.http
 
-import io.github.ling71671.robin.tracks.TrackNotFoundException
 import java.net.URI
 import org.slf4j.LoggerFactory
 import org.springframework.beans.TypeMismatchException
@@ -24,6 +23,11 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 import org.springframework.web.servlet.resource.NoResourceFoundException
 import tools.jackson.databind.exc.MismatchedInputException
 import tools.jackson.databind.exc.UnrecognizedPropertyException
+
+// Match Kotlin's trim rules so a validated field cannot become empty when stored.
+internal const val NON_BLANK_TEXT = "(?s).*[^\\p{javaWhitespace}\\p{javaSpaceChar}].*"
+
+class LocalResourceNotFoundException(override val message: String) : RuntimeException(message)
 
 /** One entry of the `errors` array in a problem response: the offending field and how to fix it. */
 data class FieldValidationError(val field: String, val message: String)
@@ -103,6 +107,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
             "limit" -> "Choose a whole number from 1 to 100."
             "offset" -> "Choose a whole number of 0 or more."
             "id" -> "Use a track ID from the library."
+            "playlistId", "itemId" -> "Enter a UUID."
             else -> "Choose a whole number."
         }
         return problem(
@@ -138,10 +143,9 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
         request: WebRequest,
     ): ResponseEntity<Any> = problem(HttpStatus.NOT_FOUND, ProblemTypes.NOT_FOUND, "Not found", "The requested resource does not exist.")
 
-    /** A track ID that is not in the library. */
-    @ExceptionHandler(TrackNotFoundException::class)
-    fun handleTrackNotFound(ex: TrackNotFoundException, request: WebRequest): ResponseEntity<Any> =
-        problem(HttpStatus.NOT_FOUND, ProblemTypes.NOT_FOUND, "Not found", "No track exists with this ID.")
+    @ExceptionHandler(LocalResourceNotFoundException::class)
+    fun handleLocalResourceNotFound(ex: LocalResourceNotFoundException): ResponseEntity<Any> =
+        problem(HttpStatus.NOT_FOUND, ProblemTypes.NOT_FOUND, "Not found", ex.message)
 
     /** SQLite is locked, busy or unreadable: the library is there but cannot be used right now. */
     @ExceptionHandler(DataAccessException::class)

@@ -3,7 +3,7 @@ info:
   title: Robin Local API
   version: 0.1.0
   description: |
-    V0.1 contract for tracks, platform sign-in, and account playlists through the local service.
+    V0.1 contract for tracks, local playlists, platform sign-in, and account playlists.
     The CLI launches the service on loopback and uses its assigned port and
     per-launch token. If the service cannot be reached, the CLI reports the
     connection failure directly. After a timed-out track creation, check the track
@@ -19,6 +19,8 @@ security:
 tags:
   - name: Tracks
     description: Local music library
+  - name: Playlists
+    description: Local playlists and ordered track entries
   - name: Platform sign-in
     description: Local sessions and reusable sign-in for music-platform import
 paths:
@@ -239,11 +241,12 @@ paths:
       operationId: deleteTrack
       summary: Remove a track from the library
       description: |
-        Delete the track. A later read of the same ID returns 404; deleting an
-        unknown ID also returns 404.
+        Delete the track and remove every occurrence from local playlists.
+        Other entries keep their order. Reading or deleting an unknown track ID
+        returns 404.
       responses:
         '204':
-          description: The track was deleted.
+          description: The track and all of its playlist entries were deleted.
         '400':
           $ref: '#/components/responses/InvalidTrackId'
         '401':
@@ -305,6 +308,184 @@ paths:
           $ref: '#/components/responses/TrackNotFound'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /playlists:
+    get:
+      tags: [Playlists]
+      operationId: listPlaylists
+      summary: List local playlists
+      responses:
+        '200':
+          description: Local playlists ordered by name using SQLite NOCASE collation, then by ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Playlists]
+      operationId: createPlaylist
+      summary: Create an empty local playlist
+      description: Each request creates a separate playlist. Names may be repeated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistNameRequest'
+      responses:
+        '201':
+          description: The playlist was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Playlist'
+        '400':
+          $ref: '#/components/responses/InvalidPlaylistRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /playlists/{playlistId}:
+    parameters:
+      - $ref: '#/components/parameters/PlaylistId'
+    patch:
+      tags: [Playlists]
+      operationId: renamePlaylist
+      summary: Rename a local playlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistNameRequest'
+      responses:
+        '200':
+          description: The playlist was renamed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Playlist'
+        '400':
+          $ref: '#/components/responses/InvalidPlaylistRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/PlaylistResourceNotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Playlists]
+      operationId: deletePlaylist
+      summary: Delete a local playlist and its entries
+      description: The saved tracks remain in the local library.
+      responses:
+        '204':
+          description: The playlist was deleted.
+        '400':
+          $ref: '#/components/responses/InvalidPlaylistRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/PlaylistResourceNotFound'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /playlists/{playlistId}/items:
+    parameters:
+      - $ref: '#/components/parameters/PlaylistId'
+    get:
+      tags: [Playlists]
+      operationId: listPlaylistItems
+      summary: Read a local playlist in order
+      responses:
+        '200':
+          description: Playlist entries in append order. Each occurrence has its own ID.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistItems'
+        '400':
+          $ref: '#/components/responses/InvalidPlaylistRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/PlaylistResourceNotFound'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Playlists]
+      operationId: appendPlaylistItem
+      summary: Append an existing track to a local playlist
+      description: Each successful request appends a new entry, including when the track is already present.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddPlaylistItemRequest'
+      responses:
+        '201':
+          description: The new playlist entry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistItem'
+        '400':
+          $ref: '#/components/responses/InvalidPlaylistRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/PlaylistResourceNotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /playlists/{playlistId}/items/{itemId}:
+    parameters:
+      - $ref: '#/components/parameters/PlaylistId'
+      - name: itemId
+        in: path
+        required: true
+        description: Playlist entry ID, which identifies one occurrence of a track.
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags: [Playlists]
+      operationId: removePlaylistItem
+      summary: Remove a single entry from a local playlist
+      description: Other entries keep their relative order.
+      responses:
+        '204':
+          description: The playlist entry was removed.
+        '400':
+          $ref: '#/components/responses/InvalidPlaylistRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/PlaylistResourceNotFound'
         '503':
           $ref: '#/components/responses/TemporarilyUnavailable'
         '500':
@@ -589,6 +770,15 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 components:
+  parameters:
+    PlaylistId:
+      name: playlistId
+      in: path
+      required: true
+      description: ID of a local playlist.
+      schema:
+        type: string
+        format: uuid
   securitySchemes:
     localBearer:
       type: http
@@ -752,6 +942,64 @@ components:
         durationMs:
           type: [integer, 'null']
           minimum: 0
+    PlaylistName:
+      type: string
+      minLength: 1
+      maxLength: 200
+      pattern: '\S'
+    PlaylistNameRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          $ref: '#/components/schemas/PlaylistName'
+      description: Robin trims leading and trailing whitespace before saving the name.
+    Playlist:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          $ref: '#/components/schemas/PlaylistName'
+    PlaylistList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Playlist'
+    AddPlaylistItemRequest:
+      type: object
+      additionalProperties: false
+      required: [trackId]
+      properties:
+        trackId:
+          type: string
+          format: uuid
+          description: The ID of a track already saved in the library.
+    PlaylistItem:
+      type: object
+      required: [id, track]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Stable ID of this occurrence in the playlist.
+        track:
+          $ref: '#/components/schemas/Track'
+    PlaylistItems:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Playlist entries in their saved order.
+          items:
+            $ref: '#/components/schemas/PlaylistItem'
     TrackText:
       type: string
       minLength: 1
@@ -872,6 +1120,28 @@ components:
         platform: netease
         status: authorized
   responses:
+    InvalidPlaylistRequest:
+      description: Malformed JSON, invalid fields, or an invalid playlist or item ID.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:invalid-request
+            title: Invalid request
+            status: 400
+            detail: Check the supplied fields.
+    PlaylistResourceNotFound:
+      description: The referenced playlist, saved track, or playlist entry does not exist.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          example:
+            type: urn:robin:problem:not-found
+            title: Not found
+            status: 404
+            detail: The playlist does not exist.
     ProviderSignInRequired:
       description: The current provider session requires user sign-in.
       content:

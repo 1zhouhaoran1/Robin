@@ -48,7 +48,7 @@ const COLOR_BORDER = "#5f5fd7";
  * `e` edits the selected track, `f` toggles its favorite state, `d` prompts for
  * confirmation with `y`, and `/` focuses the search box. Page Up and Page Down
  * switch pages. Inside the form, Enter moves from title to artist and submits from
- * artist; Escape cancels back to the list. `r` reloads and `q` quits from the list.
+ * artist. Escape cancels back to the list. `r` reloads and `q` quits from the list.
  */
 export function createLibraryScreen(
   renderer: CliRenderer,
@@ -147,7 +147,7 @@ export function createLibraryScreen(
 
     if (snapshot.loading || selectedTrack()?.id !== pendingDelete?.id) pendingDelete = null;
     if (pendingDelete !== null) {
-      status.content = `y: confirm  Esc: cancel  Delete "${pendingDelete.title}"?`;
+      status.content = `y: confirm  Esc: cancel\nDelete from library and all local playlists\n"${pendingDelete.title}"`;
       status.fg = COLOR_PROBLEM;
     } else if (snapshot.loading) {
       status.content = "Loading the library...";

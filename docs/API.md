@@ -1,6 +1,6 @@
 # Robin V0.1 API
 
-The local API lets OpenTUI add, search, edit, delete and favorite tracks, list the local library, and sign in to music platforms. Saved tracks and reusable platform credentials live on the user's device. [OpenAPI contract](../openapi/robin-v1.yaml)
+The local API supports track and playlist management and music platform sign-in. Saved tracks, playlists, and reusable platform credentials live on the user's device. [OpenAPI contract](../openapi/robin-v1.yaml)
 
 The CLI starts the Kotlin service on `127.0.0.1` and uses the port assigned at launch. Send the local launch token as `Authorization: Bearer <local-token>` with each request.
 
@@ -77,7 +77,7 @@ Each operation addresses one track by the ID returned at creation. An unknown ID
 | --- | --- | --- |
 | `GET /api/v1/tracks/{id}` | `200 OK` | Read the stored track. |
 | `PUT /api/v1/tracks/{id}` | `200 OK` | Replace title and artist, validated and trimmed like a creation. Favorite state, creation time and list position are kept. |
-| `DELETE /api/v1/tracks/{id}` | `204 No Content` | Remove the track. A later read or delete of the same ID returns `404`. |
+| `DELETE /api/v1/tracks/{id}` | `204 No Content` | Remove the track and all its occurrences from local playlists. A later read or delete of the same ID returns `404`. |
 | `PUT /api/v1/tracks/{id}/favorite` | `200 OK` | Store the supplied favorite state and return the track. |
 
 The favorite body is a JSON object with one required boolean field. Setting the state the track already has succeeds and changes nothing.
@@ -119,6 +119,24 @@ A request with a blank title returns a field-specific error.
   ]
 }
 ```
+
+## Local playlists
+
+Create an empty playlist with `{"name":"Evening Walk"}`. Robin trims the name and allows different playlists to share a name. Append a track by passing its saved track ID as `trackId`.
+
+| Method and path | Success | Behavior |
+| --- | --- | --- |
+| `GET /api/v1/playlists` | `200` | List playlists by name using SQLite's case-insensitive ASCII comparison, then by ID. |
+| `POST /api/v1/playlists` | `201` | Create an empty playlist and return its ID and name. |
+| `PATCH /api/v1/playlists/{playlistId}` | `200` | Rename a playlist with `{"name":"New Name"}`. |
+| `DELETE /api/v1/playlists/{playlistId}` | `204` | Delete the playlist and its entries. Saved tracks remain in the library. |
+| `GET /api/v1/playlists/{playlistId}/items` | `200` | Read the ordered `items` array. |
+| `POST /api/v1/playlists/{playlistId}/items` | `201` | Append one occurrence of a saved track and return the entry. |
+| `DELETE /api/v1/playlists/{playlistId}/items/{itemId}` | `204` | Remove one occurrence. Other entries retain their order. |
+
+Each entry has an `id` and a nested `track`. Use the entry ID to remove a single occurrence. Deleting a track from the library removes all its occurrences from every playlist and preserves the order of the remaining entries. If create or append times out, refresh the list before retrying because each successful request adds a new playlist or entry.
+
+The write requests use `application/json`. Invalid names, bodies, or IDs return `400`. A missing playlist, saved track, or playlist entry returns `404`. An empty playlist returns `{"items":[]}`.
 
 ## Platform QR sign-in
 

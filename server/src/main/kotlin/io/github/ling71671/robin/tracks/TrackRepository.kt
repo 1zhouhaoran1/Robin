@@ -11,16 +11,6 @@ import org.springframework.stereotype.Repository
 @Repository
 class TrackRepository(private val jdbc: JdbcTemplate) {
 
-    private val rowMapper = RowMapper { rs: ResultSet, _ ->
-        Track(
-            id = UUID.fromString(rs.getString("id")),
-            title = rs.getString("title"),
-            artist = rs.getString("artist"),
-            favorite = rs.getBoolean("favorite"),
-            createdAt = Instant.ofEpochMilli(rs.getLong("created_at")),
-        )
-    }
-
     fun insert(track: Track): Track {
         jdbc.update(
             """
@@ -44,7 +34,7 @@ class TrackRepository(private val jdbc: JdbcTemplate) {
         FROM tracks
         WHERE id = ?
         """.trimIndent(),
-        rowMapper,
+        trackRowMapper,
         id.toString(),
     ).firstOrNull()
 
@@ -61,7 +51,7 @@ class TrackRepository(private val jdbc: JdbcTemplate) {
             ORDER BY created_at DESC, id DESC
             LIMIT ? OFFSET ?
             """.trimIndent(),
-            rowMapper,
+            trackRowMapper,
             *arguments,
         )
     }
@@ -103,4 +93,14 @@ class TrackRepository(private val jdbc: JdbcTemplate) {
             .replace("_", "\\_")
         return "%$escaped%"
     }
+}
+
+internal val trackRowMapper = RowMapper { rs: ResultSet, _ ->
+    Track(
+        id = UUID.fromString(rs.getString("id")),
+        title = rs.getString("title"),
+        artist = rs.getString("artist"),
+        favorite = rs.getBoolean("favorite"),
+        createdAt = Instant.ofEpochMilli(rs.getLong("created_at")),
+    )
 }

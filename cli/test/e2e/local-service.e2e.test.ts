@@ -93,13 +93,22 @@ describe.skipIf(jar === null)("local service, end to end", () => {
         let keptId: string;
         let removedId: string;
         let createdAt: string;
+        let playlistItemsPath: string;
         try {
-          const api = createTracksApi(new LocalApiClient({ port: first.port, token: first.token }));
+          const client = new LocalApiClient({ port: first.port, token: first.token });
+          const api = createTracksApi(client);
           const kept = await api.createTrack({ title: "Midnight Walk", artist: "North Harbor" });
           const removed = await api.createTrack({ title: "Removed Track", artist: "A" });
           keptId = kept.id;
           removedId = removed.id;
           createdAt = kept.createdAt;
+          const playlist = await client.request<{ id: string }>({
+            method: "POST", path: "/playlists", body: { name: "Evening Walk" },
+          });
+          playlistItemsPath = "/playlists/" + playlist.id + "/items";
+          for (const trackId of [removedId, keptId, removedId]) {
+            await client.request({ method: "POST", path: playlistItemsPath, body: { trackId } });
+          }
 
           const setup = await createTestRenderer({ width: 80, height: 20 });
           const app = mountLibraryApp(setup.renderer, api);
@@ -149,6 +158,7 @@ describe.skipIf(jar === null)("local service, end to end", () => {
             keys.pressKey("\x1b[100;1:2u");
             await setup.flush();
             expect(setup.captureCharFrame()).toContain("y: confirm");
+            expect(setup.captureCharFrame()).toContain("Delete from library and all local playlists");
             expect((await api.getTrack(removedId)).title).toBe("Removed Track");
             keys.pressTab();
             await waitForTui(() => setup.renderer.currentFocusedRenderable?.id === "track-search", "search focus");
@@ -172,7 +182,8 @@ describe.skipIf(jar === null)("local service, end to end", () => {
 
         const second = await startLocalService();
         try {
-          const api = createTracksApi(new LocalApiClient({ port: second.port, token: second.token }));
+          const client = new LocalApiClient({ port: second.port, token: second.token });
+          const api = createTracksApi(client);
           const page = await api.listTracks();
           expect(page.total).toBe(1);
           expect(page.items[0]).toMatchObject({
@@ -196,6 +207,8 @@ describe.skipIf(jar === null)("local service, end to end", () => {
           const missing = await api.getTrack(removedId).catch((caught: unknown) => caught);
           expect(missing).toBeInstanceOf(LocalApiProblem);
           expect((missing as LocalApiProblem).status).toBe(404);
+          const playlist = await client.request<{ items: { track: { id: string } }[] }>({ path: playlistItemsPath });
+          expect(playlist.items.map((item) => item.track.id)).toEqual([keptId]);
         } finally {
           await second.stop();
         }

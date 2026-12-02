@@ -1,5 +1,6 @@
 package io.github.ling71671.robin.tracks
 
+import io.github.ling71671.robin.http.NON_BLANK_TEXT
 import io.github.ling71671.robin.http.UuidEditor
 import jakarta.validation.Valid
 import jakarta.validation.constraints.Max
@@ -58,7 +59,7 @@ class TrackController(private val service: TrackService) {
         offset: Int?,
 
         @RequestParam(name = "q", required = false)
-        @Pattern(regexp = NON_BLANK, message = "Enter a non-blank search.")
+        @Pattern(regexp = NON_BLANK_TEXT, message = "Enter a non-blank search.")
         @CodePointLength(max = 200, message = "Use at most 200 characters.")
         q: String?,
     ): TrackPage = service.list(limit ?: 50, offset ?: 0, q)
