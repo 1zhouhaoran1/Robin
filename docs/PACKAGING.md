@@ -2,9 +2,10 @@
 
 Robin ships as a self-contained Windows x64 package: the compiled terminal
 client, the Kotlin service archive and a trimmed Java 21 runtime in one
-folder. The target machine needs **Windows 10 or 11 (x64) and a terminal**
-(Windows Terminal, cmd or PowerShell). No Java, Bun or Node.js installation
-is required.
+folder. The target machine needs **Windows 10 (version 1809 or later) or
+Windows 11**, an **x64 CPU with SSE4.2**, and a terminal (Windows Terminal,
+cmd or PowerShell). No Java, Bun or Node.js installation is required.
+See [Bun's supported Windows versions and CPUs](https://bun.com/docs/installation).
 
 ## Package layout
 
@@ -27,16 +28,19 @@ Uninstalling means deleting the package folder and that data directory.
 
 Build-machine requirements:
 
-- Windows with Git Bash, a JDK 21 (`JAVA_HOME` set, or `jlink` on PATH) and
-  Bun >= 1.4 on PATH. The Gradle Wrapper installs the pinned Gradle version.
-- For the verification step: Python (`py`) with `pywinpty`
-  (`py -m pip install pywinpty`).
+- Windows x64 with Git Bash and a Windows x64 JDK 21 (`JAVA_HOME` set, or
+  `jlink` on PATH). The Gradle Wrapper installs the pinned Gradle version.
+- Bun 1.4 or later and Node.js with pnpm on PATH. The packaging script uses
+  the pnpm version declared in `cli/package.json` and the checked-in lockfile.
+- Python with `pywinpty` for archive creation and verification. The script
+  uses `py` by default. Set `PYTHON` to use a virtual environment's interpreter.
 
 ```sh
 bash scripts/package-windows.sh
 ```
 
-The script builds the service archive (`:server:bootJar`), compiles the
+The script builds the service archive (`:server:bootJar`), installs the
+client dependencies with `pnpm install --frozen-lockfile`, compiles the
 client (`bun build --compile`), produces the trimmed runtime with `jlink`,
 assembles `.pack/robin-win-x64/`, writes `.pack/robin-win-x64.zip` with
 Python's `zipfile` (GNU tar in Git Bash silently writes a plain tar for

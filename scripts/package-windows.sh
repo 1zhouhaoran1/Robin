@@ -3,13 +3,22 @@
 # checkout, then verify the distribution artifact against a fresh user profile.
 #
 # Run from Git Bash on Windows. Requirements:
-#   - JDK 21 (JAVA_HOME set, or jlink on PATH) for the service build and runtime
+#   - Windows x64 JDK 21 (JAVA_HOME set, or jlink on PATH)
+#   - Node.js and pnpm on PATH to install the locked CLI dependencies
 #   - Bun >= 1.4 on PATH to compile the client
 #   - Python (`py` by default, override with PYTHON=...) with pywinpty for verification
 #
 # Output: .pack/robin-win-x64/ and .pack/robin-win-x64.zip (both Git-ignored).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+case "$(uname -s)" in
+  MINGW*|MSYS*) ;;
+  *)
+    echo "Run this script from Git Bash on Windows." >&2
+    exit 1
+    ;;
+esac
 
 PY="${PYTHON:-py}"
 if [[ -n "${JAVA_HOME:-}" ]]; then
@@ -22,6 +31,20 @@ if [[ -z "$JLINK" || ! -x "$JLINK" ]]; then
   exit 1
 fi
 
+JLINK_VERSION="$("$JLINK" --version)"
+case "$JLINK_VERSION" in
+  21|21.*) ;;
+  *)
+    echo "jlink $JLINK_VERSION found. Set JAVA_HOME to a Windows x64 JDK 21 installation." >&2
+    exit 1
+    ;;
+esac
+JAVA_ARCH="$("${JLINK%/*}/java" -XshowSettings:properties -version 2>&1 | sed -n 's/^[[:space:]]*os.arch = \([^[:space:]]*\).*/\1/p')"
+if [[ "$JAVA_ARCH" != amd64 ]]; then
+  echo "Set JAVA_HOME to a Windows x64 JDK 21 installation." >&2
+  exit 1
+fi
+
 # Modules the service needs at runtime (Spring Boot webmvc, validation, JDBC,
 # Flyway, SQLite, JNA). Verified by the clean-profile check below.
 MODULES="java.base,java.logging,java.sql,java.naming,java.management,java.instrument,java.desktop,java.xml,java.net.http,java.security.jgss,java.transaction.xa,java.scripting,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.zipfs"
@@ -30,7 +53,7 @@ echo "== service jar =="
 ./gradlew :server:bootJar -x test --console=plain -q
 
 echo "== compiled CLI =="
-(cd cli && bun build --compile src/main.ts --outfile dist/robin.exe)
+(cd cli && pnpm install --frozen-lockfile && bun build --compile --target=bun-windows-x64 src/main.ts --outfile dist/robin.exe)
 
 echo "== trimmed Java runtime =="
 rm -rf .pack/runtime .pack/robin-win-x64
@@ -54,10 +77,9 @@ cat > "$P/README.txt" <<'TXT'
 Robin V0.1 package (Windows x64)
 ================================
 
-Runtime prerequisites: Windows 10/11 x64 only. No Java, Bun or Node.js
-installation is required; everything is bundled. Run robin.cmd from a
-terminal (Windows Terminal, cmd or PowerShell); the interactive TUI needs
-a real console.
+Runtime prerequisites: Windows 10 (version 1809 or later) or Windows 11,
+an x64 CPU with SSE4.2, and a terminal (Windows Terminal, cmd or
+PowerShell). No Java, Bun or Node.js installation is required.
 
 Usage:
   robin.cmd                 Open the TUI

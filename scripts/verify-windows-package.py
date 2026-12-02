@@ -85,8 +85,10 @@ class Screen:
         self.cols, self.rows = cols, rows
         self.grid = [[" "] * cols for _ in range(rows)]
         self.x = self.y = 0
+        self.pending = ""
 
     def feed(self, text):
+        text = self.pending + text
         i, n = 0, len(text)
         while i < n:
             c = text[i]
@@ -126,6 +128,7 @@ class Screen:
                 self.grid[self.y][self.x] = c
                 self.x += 1
             i += 1
+        self.pending = text[i:]
 
     def scroll(self):
         self.y += 1

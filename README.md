@@ -62,6 +62,7 @@ running service's memory. `logout` clears Robin's saved sign-in.
 
 `bash scripts/package-windows.sh` builds a self-contained Windows x64
 package (client, service archive and a bundled Java runtime) and verifies
-the zip against a fresh user profile. The target machine only needs
-Windows 10/11 x64 and a terminal. See [packaging](docs/PACKAGING.md) for
-build requirements, the verification coverage and its limits.
+the zip against a simulated fresh user profile. The target machine needs
+Windows 10 (version 1809 or later) or Windows 11, an x64 CPU with SSE4.2,
+and a terminal. See [packaging](docs/PACKAGING.md) for build requirements,
+the verification coverage and its limits.
