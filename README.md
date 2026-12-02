@@ -1,6 +1,6 @@
 # Robin
 
-Robin is a local-first personal music library for the terminal. An OpenTUI client talks to a local Kotlin REST service that stores the library in SQLite. See the [product requirements](docs/PRD.md), the [architecture](docs/ARCHITECTURE.md) and the [local API](docs/API.md).
+Robin is a local-first personal music library for the terminal. An OpenTUI client talks to a local Kotlin REST service that stores the library in SQLite. See the [product requirements](docs/PRD.md), the [architecture](docs/ARCHITECTURE.md), the [local API](docs/API.md), and the [terminal interface guide](docs/TUI.md).
 
 ## Development
 

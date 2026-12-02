@@ -9,6 +9,7 @@ import {
   type KeyEvent,
   type Renderable,
 } from "@opentui/core";
+import { inputTheme, palette, selectTheme } from "../../tui/theme";
 import { LocalApiProblem } from "../../api/client";
 import type { ListeningHistoryApi } from "../../api/listening-history";
 import type { Track } from "../../api/tracks";
@@ -16,6 +17,7 @@ import type { LibraryController, LibrarySnapshot } from "./library-state";
 
 export interface LibraryScreenOptions {
   readonly onQuit?: () => void;
+  readonly onBack?: () => void;
   readonly history?: { readonly api: ListeningHistoryApi; readonly open: () => void };
 }
 
@@ -25,11 +27,11 @@ export interface LibraryScreen {
   destroy(): void;
 }
 
-const COLOR_HEADING = "#7ad0ff";
-const COLOR_HELP = "#8a8a8a";
-const COLOR_NOTICE = "#8be28b";
-const COLOR_PROBLEM = "#ff7a7a";
-const COLOR_BORDER = "#5f5fd7";
+const COLOR_HEADING = palette.ink;
+const COLOR_HELP = palette.muted;
+const COLOR_NOTICE = palette.positive;
+const COLOR_PROBLEM = palette.problem;
+const COLOR_BORDER = palette.rule;
 
 /**
  * Binds the library view state to OpenTUI renderables.
@@ -60,8 +62,9 @@ export function createLibraryScreen(
   options: LibraryScreenOptions = {},
 ): LibraryScreen {
   const heading = new TextRenderable(renderer, { id: "library-heading", content: "Library", fg: COLOR_HEADING });
-  const searchInput = new InputRenderable(renderer, { id: "track-search", placeholder: "Search title or artist", maxLength: 200 });
+  const searchInput = new InputRenderable(renderer, { ...inputTheme, id: "track-search", placeholder: "Search title or artist", maxLength: 200 });
   const list = new SelectRenderable(renderer, {
+    ...selectTheme,
     id: "track-list",
     flexGrow: 1,
     minHeight: 3,
@@ -69,8 +72,8 @@ export function createLibraryScreen(
     showDescription: true,
     showSelectionIndicator: true,
   });
-  const titleInput = new InputRenderable(renderer, { id: "track-title", placeholder: "Title", maxLength: 200 });
-  const artistInput = new InputRenderable(renderer, { id: "track-artist", placeholder: "Artist", maxLength: 200 });
+  const titleInput = new InputRenderable(renderer, { ...inputTheme, id: "track-title", placeholder: "Title", maxLength: 200 });
+  const artistInput = new InputRenderable(renderer, { ...inputTheme, id: "track-artist", placeholder: "Artist", maxLength: 200 });
   const form = new BoxRenderable(renderer, {
     id: "add-track",
     border: true,
@@ -222,7 +225,7 @@ export function createLibraryScreen(
   }
 
   const onKeypress = (key: KeyEvent): void => {
-    if (!root.visible || root.isDestroyed) return;
+    if (!root.visible || root.isDestroyed || key.defaultPrevented) return;
     const focused = renderer.currentFocusedRenderable;
     const typing = focused === titleInput || focused === artistInput;
 
@@ -320,7 +323,8 @@ export function createLibraryScreen(
       void controller.refresh();
     } else if (key.name === "q" || key.name === "escape") {
       key.preventDefault();
-      options.onQuit?.();
+      if (key.name === "escape" && options.onBack !== undefined) options.onBack();
+      else options.onQuit?.();
     }
   };
   renderer.keyInput.on("keypress", onKeypress);

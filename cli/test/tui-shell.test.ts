@@ -1,0 +1,207 @@
+import { expect, test } from "bun:test";
+import { RGBA } from "@opentui/core";
+import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
+import type { Playlist, PlaylistsApi } from "../src/api/playlists";
+import type { TracksApi } from "../src/api/tracks";
+import { mountLibraryApp } from "../src/tui/app";
+import { fitCells } from "../src/tui/cells";
+import { palette } from "../src/tui/theme";
+
+const title = "戴上耳机以后才听见城市另一端传来的雨声与远处车站缓缓驶出的末班列车";
+const library: TracksApi = {
+  listTracks: async () => ({ items: [], offset: 0, limit: 50, total: 0 }),
+  getTrack: async () => { throw new Error("Unexpected GET"); },
+  createTrack: async () => { throw new Error("Unexpected POST"); },
+  updateTrack: async () => { throw new Error("Unexpected PUT"); },
+  setFavorite: async () => { throw new Error("Unexpected favorite"); },
+  deleteTrack: async () => { throw new Error("Unexpected DELETE"); },
+};
+const history = {
+  listEvents: async () => ({ items: [], offset: 0, limit: 50, total: 0 }),
+  recordListen: async () => { throw new Error("Unexpected listen"); },
+};
+const track = { id: "one", title, artist: "林间电台", favorite: false, createdAt: "2026-12-02T00:00:00Z" };
+
+function localPlaylists(initial: readonly Playlist[] = []) {
+  const items = [...initial];
+  const api: PlaylistsApi = {
+    list: async () => ({ items: [...items] }),
+    entries: async () => ({ items: [
+      { id: "first", track },
+      { id: "second", track: { ...track, id: "two", title: "Glass Orchard" } },
+      { id: "third", track: { ...track, id: "two", title: "Glass Orchard" } },
+    ] }),
+    create: async (name) => {
+      const value = { id: "created", name };
+      items.push(value);
+      return value;
+    },
+  };
+  return { api, items };
+}
+
+async function waitForMotionFrame(setup: TestRendererSetup, matches: (frame: string) => boolean) {
+  const deadline = performance.now() + 1200;
+  do {
+    await Bun.sleep(12);
+    await setup.renderOnce();
+    if (matches(setup.captureCharFrame())) return;
+  } while (performance.now() < deadline);
+  throw new Error(`The motion frame did not appear:\n${setup.captureCharFrame()}`);
+}
+
+test("onboards through the playlist view and leaves number keys available in the name field", async () => {
+  await using setup = await createTestRenderer({ width: 80, height: 24 });
+  const { api, items } = localPlaylists();
+  const app = mountLibraryApp(setup.renderer, library, { playlists: api, history, reduceMotion: true });
+  try {
+    const welcome = await setup.waitForFrame((frame) => frame.includes("No local playlists yet."));
+    expect(welcome).toContain("Import a playlist");
+    expect(welcome).toContain("●");
+    setup.mockInput.pressEnter();
+    await setup.waitForFrame((frame) => frame.includes("robin netease playlists"));
+    setup.mockInput.pressEscape();
+    await Bun.sleep(100); // Allow the parser to distinguish a bare Esc from a key sequence.
+    await setup.waitForFrame((frame) => frame.includes("No local playlists yet."));
+    setup.mockInput.pressKey("n");
+    await setup.waitFor(() => setup.renderer.currentFocusedRenderable?.id === "playlist-name");
+    await setup.waitForFrame((frame) => frame.includes("Playlist name") && frame.includes("●"));
+    await setup.mockInput.typeText("After Rain 4");
+    setup.mockInput.pressEnter();
+    await setup.waitFor(() => items.length === 1);
+    expect(items[0]?.name).toBe("After Rain 4");
+    const created = await setup.waitForFrame((frame) => frame.includes("After Rain 4") && frame.includes("Playlist created."));
+    expect(created).not.toContain("●");
+    // Fast consecutive navigation routes to the final view.
+    await setup.mockInput.pressKeys(["2", "4", "3"]);
+    await setup.waitForFrame((frame) => frame.includes("Listening history") && frame.includes("No listens recorded"));
+  } finally {
+    app.destroy();
+  }
+});
+
+test("keeps ordered duplicate entries, resizes to one pane, and restores the playlist selection", async () => {
+  await using setup = await createTestRenderer({ width: 108, height: 28 });
+  const { api } = localPlaylists([{ id: "morning", name: "雨夜手记" }, { id: "night", name: "Night Train" }]);
+  const app = mountLibraryApp(setup.renderer, library, { playlists: api, history, reduceMotion: true });
+  try {
+    const wide = await setup.waitForFrame((frame) => frame.includes("3 tracks") && frame.includes("Glass Orchard"));
+    expect(wide).toContain("Local playlists");
+    expect(wide.match(/Glass Orchard/g)).toHaveLength(2);
+    expect(wide).toContain("Artist");
+    setup.mockInput.pressEnter();
+    await setup.waitFor(() => setup.renderer.currentFocusedRenderable?.id === "playlist-entries");
+    setup.resize(60, 20);
+    const narrow = await setup.waitForFrame((frame) => frame.includes("Robin / Playlists") && frame.includes("Glass Orchard"));
+    expect(narrow).toContain("…");
+    expect(narrow).not.toContain("Local playlists");
+    expect(narrow).not.toContain("Tab Switch pane");
+    setup.mockInput.pressTab();
+    await setup.flush();
+    expect(setup.renderer.currentFocusedRenderable?.id).toBe("playlist-entries");
+    setup.mockInput.pressEnter();
+    await setup.waitForFrame((frame) => frame.includes("末班列车"));
+    await setup.mockInput.pressKey("n");
+    await setup.flush();
+    const details = setup.captureCharFrame();
+    expect(details).toContain("末班列车");
+    expect(details).not.toContain("New playlist");
+    setup.mockInput.pressEscape();
+    await Bun.sleep(100); // Allow the parser to distinguish a bare Esc from a key sequence.
+    await setup.waitForFrame((frame) => frame.includes("Glass Orchard"));
+    expect(setup.renderer.currentFocusedRenderable?.id).toBe("playlist-entries");
+    setup.mockInput.pressEscape();
+    await Bun.sleep(100); // Allow the parser to distinguish a bare Esc from a key sequence.
+    await setup.waitForFrame((frame) => frame.includes("Local playlists"));
+    expect(setup.renderer.currentFocusedRenderable?.id).toBe("playlist-list");
+  } finally {
+    app.destroy();
+  }
+});
+
+test("ends the exit animation after one request and supports a static mode", async () => {
+  for (const reduceMotion of [false, true]) {
+    await using setup = await createTestRenderer({ width: 80, height: 24 });
+    const { api } = localPlaylists();
+    const quit = Promise.withResolvers<void>();
+    let count = 0;
+    const app = mountLibraryApp(setup.renderer, library, {
+      playlists: api, reduceMotion, onQuit: () => { count++; quit.resolve(); },
+    });
+    try {
+      const welcome = await setup.waitForFrame((frame) => frame.includes("No local playlists yet."));
+      const started = performance.now();
+      await setup.mockInput.pressKeys(["q", "q"]);
+      if (!reduceMotion) {
+        const flight = await setup.waitForFrame((frame) => !frame.includes("No local playlists yet.") && frame.includes("●"));
+        const footer = (frame: string) => frame.split("\n").findIndex((line) => line.includes("1-4 Choose view"));
+        expect(footer(flight)).toBe(footer(welcome));
+      }
+      await quit.promise;
+      expect(count).toBe(1);
+      if (!reduceMotion) expect(performance.now() - started).toBeGreaterThanOrEqual(550);
+    } finally {
+      app.destroy();
+    }
+  }
+});
+
+test("blinks while waiting and restores the eye when the playlist result arrives", async () => {
+  await using setup = await createTestRenderer({ width: 80, height: 24 });
+  const { api } = localPlaylists();
+  const pending = Promise.withResolvers<Awaited<ReturnType<PlaylistsApi["list"]>>>();
+  const app = mountLibraryApp(setup.renderer, library, { playlists: { ...api, list: () => pending.promise } });
+  try {
+    const waiting = await setup.waitForFrame((frame) => frame.includes("Loading playlists...") && frame.includes("●"));
+    await waitForMotionFrame(setup, (frame) => frame === waiting.replace("●", "━"));
+    pending.resolve({ items: [] });
+    const loaded = await setup.waitForFrame((frame) => frame.includes("No local playlists yet.") && frame.includes("●"));
+    expect(loaded).not.toContain("Loading playlists...");
+  } finally {
+    app.destroy();
+  }
+});
+
+test("confirms a saved playlist before nodding and interrupts the nod on navigation", async () => {
+  await using setup = await createTestRenderer({ width: 80, height: 24 });
+  const { api } = localPlaylists();
+  const saved = Promise.withResolvers<Playlist>();
+  const refreshed = Promise.withResolvers<{ items: readonly Playlist[] }>();
+  let requested = false;
+  const app = mountLibraryApp(setup.renderer, library, {
+    history,
+    playlists: {
+      ...api,
+      list: () => requested ? refreshed.promise : api.list(),
+      create: () => { requested = true; return saved.promise; },
+    },
+  });
+  try {
+    await setup.waitForFrame((frame) => frame.includes("No local playlists yet."));
+    setup.mockInput.pressKey("n");
+    await setup.waitFor(() => setup.renderer.currentFocusedRenderable?.id === "playlist-name");
+    await setup.mockInput.typeText("After Rain");
+    setup.mockInput.pressEnter();
+    await setup.waitFor(() => requested);
+    expect(setup.captureCharFrame()).not.toContain("Playlist created.");
+    saved.resolve({ id: "rain", name: "After Rain" });
+    await waitForMotionFrame(setup, (frame) => frame.includes("Playlist created.") && frame.includes("After Rain") && frame.includes("⠠⣀⣤⠞"));
+    await setup.mockInput.pressKeys(["2", "4", "3"]);
+    const view = await setup.waitForFrame((frame) => frame.includes("[3 History]") && frame.includes("Listening history"));
+    const target = view.indexOf("[3 History]");
+    const accent = RGBA.fromHex(palette.accent);
+    await waitForMotionFrame(setup, () => {
+      const rule = setup.captureSpans().lines[1]?.spans ?? [];
+      const marker = rule.findIndex((span) => span.fg.equals(accent));
+      return rule[marker]?.width === 6 && rule.slice(0, marker).reduce((total, span) => total + span.width, 0) === target;
+    });
+    expect(setup.captureCharFrame()).not.toContain("⠠⣀⣤⠞");
+  } finally {
+    app.destroy();
+  }
+});
+
+test("cell-width truncation preserves a full Chinese glyph or combined letter", () => {
+  expect(fitCells("曲庫收藏", 5)).toBe("曲庫…");
+  expect(fitCells("e\u0301cho", 2)).toBe("e\u0301…");
+});
