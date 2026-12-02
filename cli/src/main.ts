@@ -6,14 +6,24 @@
  * service for the launch and stops it on exit.
  */
 import { LocalApiClient } from "./api/client";
+import { createListeningHistoryApi } from "./api/listening-history";
 import { createTracksApi } from "./api/tracks";
-import { USAGE, parseCommand, runTrackCommand } from "./features/library/library-commands";
+import { TRACK_COMMANDS, parseCommand, runTrackCommand, type CommandIo } from "./features/library/library-commands";
+import { HISTORY_COMMAND, parseHistoryCommand, runHistoryCommand } from "./features/listening-history/history-command";
 import { NETEASE_COMMANDS, runNetEase } from "./features/platform-sign-in/netease-command";
 import { LocalServiceError, startLocalService, type LocalService } from "./runtime/local-service";
 import { runTui } from "./tui/app";
 
 const VERSION = "0.1.0";
-const CLI_USAGE = USAGE + "\n" + NETEASE_COMMANDS;
+const CLI_USAGE = `Usage: robin <command>
+
+Commands:
+${TRACK_COMMANDS}
+${HISTORY_COMMAND}
+${NETEASE_COMMANDS}
+
+Run robin without arguments in an interactive terminal to open the TUI.
+Data goes to stdout and errors go to stderr.`;
 
 async function main(args: readonly string[]): Promise<number> {
   const option = args[0];
@@ -29,12 +39,11 @@ async function main(args: readonly string[]): Promise<number> {
   if (option === "netease") return await runNetEase(args.slice(1));
 
   const interactive = args.length === 0 && process.stdin.isTTY === true && process.stdout.isTTY === true;
-  const parsed = args.length === 0 ? null : parseCommand(args);
-  if (parsed !== null && parsed.kind === "usage-error") {
-    process.stderr.write(`robin: ${parsed.message}\n\n${CLI_USAGE}\n`);
+  const command = option === "history" ? parseHistoryCommand(args.slice(1)) : args.length === 0 ? null : parseCommand(args);
+  if (command?.kind === "usage-error") {
+    process.stderr.write(`robin: ${command.message}\n\n${CLI_USAGE}\n`);
     return 2;
   }
-  const command = parsed;
   if (!interactive && command === null) {
     process.stderr.write(`${CLI_USAGE}\n`);
     return 2;
@@ -51,20 +60,24 @@ async function main(args: readonly string[]): Promise<number> {
     throw error;
   }
 
-  const api = createTracksApi(new LocalApiClient({ port: service.port, token: service.token }));
+  const client = new LocalApiClient({ port: service.port, token: service.token });
+  const tracks = createTracksApi(client);
+  const history = createListeningHistoryApi(client);
   try {
     if (interactive) {
-      await runTui(api);
+      await runTui(tracks, history);
       return 0;
     }
     if (command === null) {
       process.stderr.write(`${CLI_USAGE}\n`);
       return 2;
     }
-    return await runTrackCommand(command, api, {
+    const io: CommandIo = {
       stdout: (text) => process.stdout.write(text),
       stderr: (text) => process.stderr.write(text),
-    });
+    };
+    if (command.kind === "history-record") return await runHistoryCommand(command.trackId, history, io);
+    return await runTrackCommand(command, tracks, io);
   } finally {
     await service.stop();
   }

@@ -10,15 +10,18 @@ import {
   type Renderable,
 } from "@opentui/core";
 import { LocalApiProblem } from "../../api/client";
+import type { ListeningHistoryApi } from "../../api/listening-history";
 import type { Track } from "../../api/tracks";
 import type { LibraryController, LibrarySnapshot } from "./library-state";
 
 export interface LibraryScreenOptions {
   readonly onQuit?: () => void;
+  readonly history?: { readonly api: ListeningHistoryApi; readonly open: () => void };
 }
 
 export interface LibraryScreen {
   readonly root: BoxRenderable;
+  show(): void;
   destroy(): void;
 }
 
@@ -48,7 +51,8 @@ const COLOR_BORDER = "#5f5fd7";
  * `e` edits the selected track, `f` toggles its favorite state, `d` prompts for
  * confirmation with `y`, and `/` focuses the search box. Page Up and Page Down
  * switch pages. Inside the form, Enter moves from title to artist and submits from
- * artist. Escape cancels back to the list. `r` reloads and `q` quits from the list.
+ * artist. Escape cancels back to the list. `l` records a listen and `h` opens history.
+ * `r` reloads and `q` quits from the list.
  */
 export function createLibraryScreen(
   renderer: CliRenderer,
@@ -81,7 +85,8 @@ export function createLibraryScreen(
   const status = new TextRenderable(renderer, { id: "library-status", content: "" });
   const help = new TextRenderable(renderer, {
     id: "library-help",
-    content: "a: add  e: edit  d: delete  f: favorite  /: search  r: refresh  q: quit",
+    content: "a: add  e: edit  d: delete  f: favorite  /: search  r: refresh  q: quit" +
+      (options.history === undefined ? "" : "\nl: record listen  h: listening history"),
     fg: COLOR_HELP,
   });
 
@@ -106,6 +111,7 @@ export function createLibraryScreen(
   let renderedOffset = 0;
   let pendingDelete: Track | null = null;
   let deleting = false;
+  let recording = false;
   /** The track being edited, or null when the form adds a new track. */
   let editing: Track | null = null;
 
@@ -216,6 +222,7 @@ export function createLibraryScreen(
   }
 
   const onKeypress = (key: KeyEvent): void => {
+    if (!root.visible || root.isDestroyed) return;
     const focused = renderer.currentFocusedRenderable;
     const typing = focused === titleInput || focused === artistInput;
 
@@ -295,6 +302,16 @@ export function createLibraryScreen(
         key.preventDefault();
         void controller.toggleFavorite(track);
       }
+    } else if (plainKey && focused === list && options.history !== undefined && key.name === "l") {
+      key.preventDefault();
+      const track = selectedTrack();
+      if (track !== null && !key.repeated && !recording && !controller.snapshot.loading) {
+        recording = true;
+        void controller.recordListen(options.history.api, track.id).finally(() => { recording = false; });
+      }
+    } else if (plainKey && focused === list && options.history !== undefined && key.name === "h") {
+      key.preventDefault();
+      if (!recording && !key.repeated) options.history.open();
     } else if (key.name === "/") {
       key.preventDefault();
       searchInput.focus();
@@ -314,6 +331,10 @@ export function createLibraryScreen(
 
   return {
     root,
+    show() {
+      root.visible = true;
+      list.focus();
+    },
     destroy() {
       unsubscribe();
       renderer.keyInput.off("keypress", onKeypress);
