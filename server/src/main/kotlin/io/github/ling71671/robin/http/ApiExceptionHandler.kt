@@ -24,6 +24,11 @@ import org.springframework.web.servlet.resource.NoResourceFoundException
 import tools.jackson.databind.exc.MismatchedInputException
 import tools.jackson.databind.exc.UnrecognizedPropertyException
 
+// Match Kotlin's trim rules so a validated field cannot become empty when stored.
+internal const val NON_BLANK_TEXT = "(?s).*[^\\p{javaWhitespace}\\p{javaSpaceChar}].*"
+
+class LocalResourceNotFoundException(override val message: String) : RuntimeException(message)
+
 /** One entry of the `errors` array in a problem response: the offending field and how to fix it. */
 data class FieldValidationError(val field: String, val message: String)
 
@@ -94,6 +99,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
         val message = when (name) {
             "limit" -> "Choose a whole number from 1 to 100."
             "offset" -> "Choose a whole number of 0 or more."
+            "playlistId", "itemId" -> "Enter a UUID."
             else -> "Choose a whole number."
         }
         return problem(
@@ -128,6 +134,10 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
         status: HttpStatusCode,
         request: WebRequest,
     ): ResponseEntity<Any> = problem(HttpStatus.NOT_FOUND, ProblemTypes.NOT_FOUND, "Not found", "The requested resource does not exist.")
+
+    @ExceptionHandler(LocalResourceNotFoundException::class)
+    fun handleLocalResourceNotFound(ex: LocalResourceNotFoundException): ResponseEntity<Any> =
+        problem(HttpStatus.NOT_FOUND, ProblemTypes.NOT_FOUND, "Not found", ex.message)
 
     /** SQLite is locked, busy or unreadable: the library is there but cannot be used right now. */
     @ExceptionHandler(DataAccessException::class)

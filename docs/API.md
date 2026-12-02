@@ -1,6 +1,6 @@
 # Robin V0.1 API
 
-The local API lets OpenTUI add tracks, list the local library, and sign in to music platforms. Saved tracks and reusable platform credentials live on the user's device. [OpenAPI contract](../openapi/robin-v1.yaml)
+The local API lets OpenTUI manage the local library and playlists and sign in to music platforms. Saved tracks, playlists, and reusable platform credentials live on the user's device. [OpenAPI contract](../openapi/robin-v1.yaml)
 
 The CLI starts the Kotlin service on `127.0.0.1` and uses the port assigned at launch. Send the local launch token as `Authorization: Bearer <local-token>` with each request.
 
@@ -96,6 +96,24 @@ A request with a blank title returns a field-specific error.
   ]
 }
 ```
+
+## Local playlists
+
+Create an empty playlist with `{"name":"Evening Walk"}`. Robin trims the name and allows different playlists to share a name. Append a track by passing its saved track ID as `trackId`.
+
+| Method and path | Success | Behavior |
+| --- | --- | --- |
+| `GET /api/v1/playlists` | `200` | List playlists by name using SQLite's case-insensitive ASCII comparison, then by ID. |
+| `POST /api/v1/playlists` | `201` | Create an empty playlist and return its ID and name. |
+| `PATCH /api/v1/playlists/{playlistId}` | `200` | Rename a playlist with `{"name":"New Name"}`. |
+| `DELETE /api/v1/playlists/{playlistId}` | `204` | Delete the playlist and its entries. Saved tracks remain in the library. |
+| `GET /api/v1/playlists/{playlistId}/items` | `200` | Read the ordered `items` array. |
+| `POST /api/v1/playlists/{playlistId}/items` | `201` | Append one occurrence of a saved track and return the entry. |
+| `DELETE /api/v1/playlists/{playlistId}/items/{itemId}` | `204` | Remove one occurrence. Other entries retain their order. |
+
+Each entry has an `id` and a nested `track`. Use the entry ID for removal, even if the same track appears more than once. If create or append times out, refresh the list before retrying because each successful request adds a new playlist or entry.
+
+The write requests use `application/json`. Invalid names, bodies, or IDs return `400`. A missing playlist, saved track, or playlist entry returns `404`. An empty playlist returns `{"items":[]}`.
 
 ## Platform QR sign-in
 
