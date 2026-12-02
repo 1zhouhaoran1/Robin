@@ -57,3 +57,11 @@ prints a warning and exits with status 1.
 On Windows, Robin protects the saved sign-in with the current user's DPAPI
 key and restores it after restart. Other platforms keep sign-in in the
 running service's memory. `logout` clears Robin's saved sign-in.
+
+## Windows package
+
+`bash scripts/package-windows.sh` builds a self-contained Windows x64
+package (client, service archive and a bundled Java runtime) and verifies
+the zip against a fresh user profile. The target machine only needs
+Windows 10/11 x64 and a terminal. See [packaging](docs/PACKAGING.md) for
+build requirements, the verification coverage and its limits.

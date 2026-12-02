@@ -19,6 +19,10 @@ node_modules/
 *.sqlite3
 .private/
 
+# Packaging artifacts
+.pack/
+cli/dist/
+
 # JetBrains IDEs
 .idea/
 *.iml
