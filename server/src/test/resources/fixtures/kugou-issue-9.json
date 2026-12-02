@@ -1,0 +1,167 @@
+{
+  "provider": "Kugou Music",
+  "referenceClient": "MakcRe/KuGouMusicApi",
+  "version": "1.6.3",
+  "revision": "034bf82c66e1e1414ea49fad51f5ebc7a48fd297",
+  "authentication": {
+    "observedStatuses": [
+      1,
+      2,
+      4
+    ],
+    "accountIdentityMatched": true
+  },
+  "accountPlaylists": {
+    "reported": 10,
+    "received": 10,
+    "unique": 10,
+    "createdByCaller": 9,
+    "collected": 1,
+    "pageSize": 4,
+    "pages": [
+      {
+        "page": 1,
+        "received": 4,
+        "reportedTotal": 10,
+        "collected": 1,
+        "moreByCount": true
+      },
+      {
+        "page": 2,
+        "received": 4,
+        "reportedTotal": 10,
+        "collected": 1,
+        "moreByCount": true
+      },
+      {
+        "page": 3,
+        "received": 2,
+        "reportedTotal": 10,
+        "collected": 1,
+        "moreByCount": false
+      }
+    ],
+    "control": {
+      "pageSize": 10,
+      "received": [
+        10,
+        0
+      ],
+      "terminalInfo": null,
+      "orderedPositionsMatched": 10
+    }
+  },
+  "selectedPlaylist": {
+    "label": "playlist-A",
+    "createdByCaller": true,
+    "listedCount": 84,
+    "detailCount": 84
+  },
+  "trackRead": {
+    "module": "playlist_track_all_new",
+    "wireOffsetField": null,
+    "continuationFlag": null,
+    "pages": [
+      {
+        "page": 1,
+        "displayIndex": 0,
+        "logicalOffset": 0,
+        "pageSize": 30,
+        "received": 30,
+        "reportedTotal": 84,
+        "echoedPage": 1,
+        "moreByCount": true,
+        "tracks": ["T0001", "T0002", "T0003", "T0004", "T0005", "T0006", "T0007", "T0008", "T0009", "T0010", "T0011", "T0012", "T0013", "T0014", "T0015", "T0016", "T0017", "T0018", "T0019", "T0020", "T0021", "T0022", "T0023", "T0024", "T0025", "T0026", "T0027", "T0028", "T0029", "T0030"]
+      },
+      {
+        "page": 2,
+        "displayIndex": 1,
+        "logicalOffset": 30,
+        "pageSize": 30,
+        "received": 30,
+        "reportedTotal": 84,
+        "echoedPage": 2,
+        "moreByCount": true,
+        "tracks": ["T0031", "T0032", "T0033", "T0034", "T0035", "T0036", "T0037", "T0038", "T0039", "T0040", "T0041", "T0042", "T0043", "T0044", "T0045", "T0046", "T0047", "T0048", "T0049", "T0050", "T0051", "T0052", "T0053", "T0054", "T0055", "T0056", "T0057", "T0058", "T0059", "T0060"]
+      },
+      {
+        "page": 3,
+        "displayIndex": 2,
+        "logicalOffset": 60,
+        "pageSize": 30,
+        "received": 24,
+        "reportedTotal": 84,
+        "echoedPage": 3,
+        "moreByCount": false,
+        "tracks": ["T0061", "T0062", "T0063", "T0064", "T0065", "T0066", "T0067", "T0068", "T0069", "T0070", "T0071", "T0072", "T0073", "T0074", "T0075", "T0076", "T0077", "T0078", "T0079", "T0080", "T0081", "T0082", "T0083", "T0084"]
+      },
+      {
+        "page": 4,
+        "displayIndex": 3,
+        "logicalOffset": 90,
+        "pageSize": 30,
+        "received": 0,
+        "reportedTotal": 84,
+        "echoedPage": 4,
+        "moreByCount": false,
+        "tracks": []
+      }
+    ],
+    "terminalProbe": {
+      "page": 4,
+      "info": null
+    },
+    "fullRead": {
+      "page": 1,
+      "pageSize": 84,
+      "received": 84,
+      "total": 84,
+      "matchedPositions": 84
+    },
+    "uniqueTracks": 84,
+    "metadataCoverage": {
+      "names": 84,
+      "artists": 83,
+      "albums": 80
+    },
+    "complete": true
+  },
+  "legacyComparison": {
+    "module": "playlist_track_all",
+    "pageSize": 30,
+    "pages": [
+      {
+        "page": 1,
+        "beginIndex": 0,
+        "received": 30,
+        "reportedTotal": 84
+      },
+      {
+        "page": 2,
+        "beginIndex": 30,
+        "received": 30,
+        "reportedTotal": 84
+      },
+      {
+        "page": 3,
+        "beginIndex": 60,
+        "received": 24,
+        "reportedTotal": 84
+      },
+      {
+        "page": 4,
+        "beginIndex": 90,
+        "received": 0,
+        "reportedTotal": 84
+      }
+    ],
+    "fullReadMatchedPositions": 84,
+    "sameMembershipAsCloud": true,
+    "positionsMatchingCloud": 0
+  },
+  "limitations": [
+    "Continuation is derived from counts and checked with a terminal probe.",
+    "The two track endpoints order the same tracks differently.",
+    "All live track identities were distinct."
+  ]
+}
