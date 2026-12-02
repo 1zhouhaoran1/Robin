@@ -101,9 +101,15 @@ test("keeps ordered duplicate entries, resizes to one pane, and restores the pla
     expect(setup.renderer.currentFocusedRenderable?.id).toBe("playlist-entries");
     setup.mockInput.pressEnter();
     await setup.waitForFrame((frame) => frame.includes("末班列车"));
+    await setup.mockInput.pressKey("n");
+    await setup.flush();
+    const details = setup.captureCharFrame();
+    expect(details).toContain("末班列车");
+    expect(details).not.toContain("New playlist");
     setup.mockInput.pressEscape();
     await Bun.sleep(100); // Allow the parser to distinguish a bare Esc from a key sequence.
     await setup.waitForFrame((frame) => frame.includes("Glass Orchard"));
+    expect(setup.renderer.currentFocusedRenderable?.id).toBe("playlist-entries");
     setup.mockInput.pressEscape();
     await Bun.sleep(100); // Allow the parser to distinguish a bare Esc from a key sequence.
     await setup.waitForFrame((frame) => frame.includes("Local playlists"));

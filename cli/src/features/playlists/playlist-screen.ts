@@ -351,7 +351,7 @@ export function createPlaylistScreen(
       created = false;
       void refresh();
     }
-    else if (key.name === "n") create();
+    else if (key.name === "n" && !viewingTitle) create();
     else if (key.name === "q") options.onQuit();
     else return;
     key.preventDefault();
