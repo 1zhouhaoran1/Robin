@@ -27,6 +27,9 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
     implementation("net.java.dev.jna:jna-platform:5.17.0")
+    implementation("com.google.zxing:core:3.5.4")
+    implementation("com.hivemq:hivemq-mqtt-client:1.4.2")
+    implementation(platform("com.hivemq:hivemq-mqtt-client-websocket:1.4.2"))
     runtimeOnly("org.xerial:sqlite-jdbc")
 
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
@@ -34,6 +37,9 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-jdbc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-flyway-test")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
+    // The loopback MQTT broker compiles against Netty's HTTP upgrade and TLS APIs.
+    testImplementation("io.netty:netty-codec-http")
+    testImplementation("io.netty:netty-handler")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

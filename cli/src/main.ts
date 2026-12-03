@@ -22,6 +22,7 @@ Commands:
 ${TRACK_COMMANDS}
 ${HISTORY_COMMAND}
 ${providerUsage("netease")}
+${providerUsage("qq-music")}
 
 Run robin without arguments in an interactive terminal to open the TUI.
 Data goes to stdout and errors go to stderr.`;
@@ -37,7 +38,7 @@ async function main(args: readonly string[]): Promise<number> {
     return 0;
   }
 
-  if (option === "netease") {
+  if (option === "netease" || option === "qq-music") {
     return await runProviderCommand(option, args.slice(1));
   }
 

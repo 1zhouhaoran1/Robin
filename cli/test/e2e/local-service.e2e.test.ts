@@ -351,13 +351,16 @@ describe.skipIf(jar === null)("local service, end to end", () => {
     60_000,
   );
 
-  test(
-    "the NetEase logout command runs through the shared service handshake",
-    async () => {
-      const directory = mkdtempSync(path.join(tmpdir(), "robin-netease-e2e-"));
+  test.each([
+    ["netease", "NetEase Cloud Music"],
+    ["qq-music", "QQ Music"],
+  ])(
+    "the %s logout command runs through the shared service handshake",
+    async (platform, name) => {
+      const directory = mkdtempSync(path.join(tmpdir(), "robin-provider-e2e-"));
       try {
         const cli = path.join(import.meta.dir, "../../src/main.ts");
-        const command = Bun.spawn([process.execPath, cli, "netease", "logout"], {
+        const command = Bun.spawn([process.execPath, cli, platform, "logout"], {
           env: {
             ...process.env,
             ROBIN_LIBRARY_PATH: path.join(directory, "robin.db"),
@@ -374,7 +377,7 @@ describe.skipIf(jar === null)("local service, end to end", () => {
         ]);
         expect(exitCode).toBe(0);
         expect(stdout).toBe("");
-        expect(stderr).toContain("Cleared the saved NetEase Cloud Music sign-in.");
+        expect(stderr).toContain(`Cleared the saved ${name} sign-in.`);
       } finally {
         rmSync(directory, { recursive: true, force: true });
       }
