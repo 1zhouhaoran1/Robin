@@ -105,7 +105,7 @@ artist and UTC time:
 | `1` Playlists | ↑↓, Enter, `n`, `r`, Tab, Esc, `q` | Browse local playlists, open one in saved order, create a playlist |
 | `2` Library | `a`, `e`, `d`, `f`, `/`, `r`, `l`, `h`, PgUp/PgDn, `q` | Add, edit, delete (`d` then `y` or Esc), favorite, search, page, record a listen, open history |
 | `3` History | `r`, Esc, `q` | Read recorded listens, newest first |
-| `4` Transfer | ↑↓, Enter, `c`, Esc, `q` | Select a music platform, sign in by QR code, or clear a saved sign-in |
+| `4` Transfer | ↑↓, Enter, PgUp/PgDn, `r`, `c`, Esc, `q` | Sign in by QR code, choose an account playlist, and read tracks in source order |
 
 `1`–`4` switch views outside a text field. Escape dismisses a form or returns to
 a parent view (Library from History, Playlists from Transfer). Set
@@ -214,8 +214,9 @@ Implemented and verified in the current build:
   track changes or is deleted.
 - **NetEase Cloud Music, QQ Music and Kugou Music** have service adapters and
   CLI commands for QR sign-in, listing account playlists, reading ordered
-  tracks as JSON and signing out. Transfer supports QR sign-in and clearing a
-  saved sign-in inside OpenTUI.
+  tracks as JSON and signing out. Transfer supports QR sign-in, clearing a saved
+  sign-in, choosing an account playlist, and reading its ordered tracks. It
+  shows a warning with the retrieved track count when a read is incomplete.
 - **Windows x64 package**: self-contained ZIP verified with a simulated fresh
   user profile, including keyboard checks of the local library and history.
 
@@ -224,11 +225,9 @@ Implemented and verified in the current build:
 Not in the current build; the [product requirements](docs/PRD.md) define them as
 release scope:
 
-- **OpenTUI account playlist selection** for [all three platforms](docs/PRD.md#v01-platform-coverage).
-  End-to-end release acceptance covers each platform from QR sign-in through
-  confirmed import.
 - **Import into the local library**: preview by category and explicit
-  confirmation before any write. Today's platform reads print JSON only.
+  confirmation before any write. End-to-end release acceptance covers each
+  [platform](docs/PRD.md#v01-platform-coverage) from QR sign-in through confirmed import.
 - **Playlist file exchange**: export a playlist as a Robin JSON v1 file and
   import it into another local library, preserving name, order and repetitions
   ([UC-05](docs/PRD.md#uc-05-sharing)).

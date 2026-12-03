@@ -8,6 +8,7 @@
 import { LocalApiClient } from "./api/client";
 import { createListeningHistoryApi } from "./api/listening-history";
 import { createPlaylistsApi } from "./api/playlists";
+import { createProviderPlaylistsApi } from "./api/provider-playlists";
 import { createProviderSignInApi } from "./api/provider-sign-in";
 import { createTracksApi } from "./api/tracks";
 import { TRACK_COMMANDS, parseCommand, runTrackCommand, type CommandIo } from "./features/library/library-commands";
@@ -71,7 +72,7 @@ async function main(args: readonly string[]): Promise<number> {
   const history = createListeningHistoryApi(client);
   try {
     if (interactive) {
-      await runTui(tracks, history, createPlaylistsApi(client), createProviderSignInApi(client));
+      await runTui(tracks, history, createPlaylistsApi(client), createProviderSignInApi(client), createProviderPlaylistsApi(client));
       return 0;
     }
     if (command === null) {

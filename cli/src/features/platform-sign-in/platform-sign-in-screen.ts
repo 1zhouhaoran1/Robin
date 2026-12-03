@@ -1,7 +1,9 @@
 import { bg, BoxRenderable, fg, StyledText, TextRenderable, type CliRenderer, type TextChunk } from "@opentui/core";
 import { providerNames, type MusicPlatform, type ProviderSignInApi, type WaitingProviderSession } from "../../api/provider-sign-in";
+import type { ProviderPlaylistsApi } from "../../api/provider-playlists";
 import { fitCells } from "../../tui/cells";
 import { palette } from "../../tui/theme";
+import { createAccountPlaylistBrowser } from "./account-playlist-browser";
 import { endProviderSession, signInToProvider } from "./sign-in-flow";
 import { createTerminalQr } from "./terminal-qr";
 
@@ -20,7 +22,7 @@ const back = "> Back (Esc)";
 const colorCell = (topDark: boolean, bottomDark: boolean) =>
   fg(topDark ? palette.ink : palette.paper)(bg(bottomDark ? palette.ink : palette.paper)("▀"));
 
-export function createPlatformSignInScreen(renderer: CliRenderer, api?: ProviderSignInApi) {
+export function createPlatformSignInScreen(renderer: CliRenderer, api?: ProviderSignInApi, playlists?: ProviderPlaylistsApi) {
   const root = new BoxRenderable(renderer, {
     id: "transfer-screen", width: "100%", height: "100%", flexDirection: "column", paddingLeft: 1, paddingRight: 1,
   });
@@ -35,6 +37,7 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api?: Provider
   let attempt: AbortController | undefined;
   let countdown: ReturnType<typeof setInterval> | undefined;
   let clearing = false;
+  const browser = playlists === undefined ? undefined : createAccountPlaylistBrowser(playlists, paint, () => void connect());
 
   function paint() {
     if (!active || root.isDestroyed || renderer.isDestroyed) return;
@@ -98,7 +101,8 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api?: Provider
           rows.push(line("Checking for a saved sign-in…"), action(back));
           break;
         case "authorized":
-          rows.push(line("Signed in.", palette.positive), action("> Clear saved sign-in (Enter)"), line("Esc Back", palette.muted));
+          if (browser) rows.push(...browser.lines(width, height - 1).map((item) => line(item.text, item.color)));
+          else rows.push(line("Signed in.", palette.positive), action("> Clear saved sign-in (Enter)"), line("Esc Back", palette.muted));
           break;
         case "retry":
           rows.push(line(page.title, palette.problem), line(page.detail), action("> Retry (Enter)"), line("Esc Back", palette.muted));
@@ -134,6 +138,7 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api?: Provider
   function release() {
     attempt?.abort();
     attempt = undefined;
+    browser?.stop();
     if (api !== undefined && page.kind === "authorized") void endProviderSession(api, page.id);
   }
 
@@ -158,7 +163,10 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api?: Provider
         if (result.status === "authorized") await endProviderSession(api, result.id);
         return;
       }
-      if (result.status === "authorized") setPage({ kind: "authorized", id: result.id });
+      if (result.status === "authorized") {
+        setPage({ kind: "authorized", id: result.id });
+        browser?.open(result.id);
+      }
       else if (result.status === "expired") setPage({ kind: "retry", title: "Code expired", detail: "Retry for a new code." });
       else setPage({
         kind: "retry", title: "Sign-in failed",
@@ -192,6 +200,7 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api?: Provider
     const previous = clearReturn;
     clearReturn = { kind: "picker" };
     clearing = true;
+    browser?.stop();
     setPage({ kind: "clearing" });
     let notice: string;
     try {
@@ -219,6 +228,7 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api?: Provider
 
   function key(name: string): boolean {
     if (api === undefined || !active) return false;
+    if (page.kind === "authorized" && browser?.key(name)) return true;
     if (name === "escape") {
       if (page.kind === "picker") return false;
       if (page.kind === "confirm-clear") {
@@ -244,7 +254,7 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api?: Provider
         else cancelClear();
       } else return false;
     } else if (name === "return" && page.kind === "retry") void connect();
-    else if ((name === "return" || name === "c") && page.kind === "authorized") confirmClear();
+    else if (page.kind === "authorized" && (name === "c" || (browser === undefined && name === "return"))) confirmClear();
     else return false;
     return true;
   }

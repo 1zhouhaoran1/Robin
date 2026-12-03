@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { RGBA } from "@opentui/core";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
 import type { Playlist, PlaylistsApi } from "../src/api/playlists";
+import type { ProviderPlaylistsApi } from "../src/api/provider-playlists";
 import type { MusicPlatform, ProviderSession, ProviderSignInApi } from "../src/api/provider-sign-in";
 import type { TracksApi } from "../src/api/tracks";
 import { mountLibraryApp } from "../src/tui/app";
@@ -40,6 +41,113 @@ function localPlaylists(initial: readonly Playlist[] = []) {
   };
   return { api, items };
 }
+
+test("reads an account playlist in order, shows a partial warning, and restores the same selection", async () => {
+  await using setup = await createTestRenderer({ width: 60, height: 20 });
+  const { api, items } = localPlaylists();
+  const playlistId = "source:/music?part#2";
+  const calls: [string, string][] = [];
+  const first = { id: "north", title: "Northern Window", artists: ["Juniper"], album: null, durationMs: null };
+  const second = { ...first, id: "twilight", title: "Twilight" };
+  const last = { ...first, id: "rain", title: "Soft Rain" };
+  const providerSignIn: ProviderSignInApi = {
+    start: async (platform) => ({ id: "account", platform, status: "authorized" }),
+    poll: async () => { throw new Error("Unexpected poll"); },
+    cancel: async () => {},
+    clearSavedCredential: async () => { throw new Error("Unexpected clear"); },
+  };
+  const providerPlaylists: ProviderPlaylistsApi = {
+    list: async (id) => {
+      expect(id).toBe("account");
+      return { items: [
+        { id: "one", name: "Dry Leaves", trackCount: null },
+        { id: playlistId, name: "Night Train", trackCount: 4 },
+      ] };
+    },
+    tracks: async (id, playlist) => {
+      calls.push([id, playlist]);
+      return calls.length === 1
+        ? { items: [first, second, first], total: 4, complete: false, warning: {
+          code: "page-unavailable", message: "The next page could not be loaded. Retry the platform read to check for the remaining tracks.",
+        } }
+        : { items: [first, second, first, last], total: 4, complete: true, warning: null };
+    },
+  };
+  const app = mountLibraryApp(setup.renderer, library, { playlists: api, providerSignIn, providerPlaylists, reduceMotion: true });
+  try {
+    setup.mockInput.pressKey("4");
+    await setup.waitForFrame((frame) => frame.includes("Choose a music platform"));
+    setup.mockInput.pressEnter();
+    await setup.waitForFrame((frame) => frame.includes("> Dry Leaves") && frame.includes("Night Train"));
+    await setup.mockInput.pressArrow("down");
+    setup.mockInput.pressEnter();
+    const partial = await setup.waitForFrame((frame) => frame.includes("Incomplete playlist") && frame.includes("3. Northern Window"));
+    expect(partial).toContain("3 of 4 tracks");
+    expect(partial).toContain("The next page could not be loaded.");
+    expect(partial).not.toContain("4. Soft Rain");
+    const positions = ["1. Northern Window", "2. Twilight", "3. Northern Window"].map((value) => partial.indexOf(value));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    setup.mockInput.pressEnter();
+    const complete = await setup.waitForFrame((frame) => frame.includes("4. Soft Rain"));
+    expect(complete).not.toContain("Incomplete playlist");
+    expect(calls).toEqual([["account", playlistId], ["account", playlistId]]);
+    expect(items).toHaveLength(0);
+    await setup.mockInput.pressEscape();
+    await Bun.sleep(100); // A bare Esc is delivered after the escape-sequence timeout.
+    await setup.waitForFrame((frame) => frame.includes("> Night Train") && frame.includes("2 of 2 playlists"));
+  } finally {
+    app.destroy();
+  }
+});
+
+test("leaving Transfer cancels an account read and discards a late result", async () => {
+  await using setup = await createTestRenderer({ width: 80, height: 24 });
+  const { api } = localPlaylists();
+  const stale = Promise.withResolvers<{ items: { id: string; name: string; trackCount: number }[] }>();
+  const cancelled: string[] = [];
+  let signIns = 0;
+  let firstRead: AbortSignal | undefined;
+  const providerSignIn: ProviderSignInApi = {
+    start: async (platform) => ({ id: "account-" + ++signIns, platform, status: "authorized" }),
+    poll: async () => { throw new Error("Unexpected poll"); },
+    cancel: async (id) => { cancelled.push(id); },
+    clearSavedCredential: async () => { throw new Error("Unexpected clear"); },
+  };
+  const providerPlaylists: ProviderPlaylistsApi = {
+    list: async (id, signal) => {
+      if (id === "account-1") {
+        firstRead = signal;
+        return stale.promise;
+      }
+      return { items: [{ id: "new", name: "Fresh playlist", trackCount: 0 }] };
+    },
+    tracks: async () => { throw new Error("Unexpected track read"); },
+  };
+  const app = mountLibraryApp(setup.renderer, library, { playlists: api, providerSignIn, providerPlaylists, reduceMotion: true });
+  try {
+    setup.mockInput.pressKey("4");
+    await setup.waitForFrame((frame) => frame.includes("Choose a music platform"));
+    setup.mockInput.pressEnter();
+    await setup.waitForFrame((frame) => frame.includes("Loading account playlists"));
+    expect(firstRead?.aborted).toBe(false);
+    setup.mockInput.pressKey("1");
+    await setup.waitForFrame((frame) => frame.includes("No local playlists yet."));
+    expect(firstRead?.aborted).toBe(true);
+    expect(cancelled).toEqual(["account-1"]);
+    setup.mockInput.pressKey("4");
+    await setup.waitForFrame((frame) => frame.includes("Choose a music platform"));
+    setup.mockInput.pressEnter();
+    await setup.waitForFrame((frame) => frame.includes("> Fresh playlist"));
+    stale.resolve({ items: [{ id: "old", name: "Stale playlist", trackCount: 1 }] });
+    await Bun.sleep(0);
+    await setup.renderOnce();
+    expect(setup.captureCharFrame()).toContain("> Fresh playlist");
+    expect(setup.captureCharFrame()).not.toContain("Stale playlist");
+  } finally {
+    app.destroy();
+  }
+});
 
 test("scans inside Transfer, keeps one challenge across resizes, and retries after expiry", async () => {
   await using setup = await createTestRenderer({ width: 80, height: 24 });
