@@ -29,7 +29,7 @@ Run `robin` without arguments in an interactive terminal to open Playlists. The 
 | `2` Library | Focus the track list. `/` focuses title/artist search, Enter applies it, and Esc in search clears it. `a` or `e` focuses the title field for adding or editing. Enter advances to artist, then saves. Tab and Shift+Tab cycle through list, search, title and artist. Esc in the editor discards the edits. Digits and shortcut letters belong to the focused input. Esc from the list opens Playlists. |
 | Library actions | `f` toggles the selected track's favorite mark. `l` records one listen for the selected track and reports the result. Both are explicit writes. `d` names the track and warns that deletion removes it from the library and all local playlists. A fresh `y` confirms that target. Esc, a selection change or leaving the list cancels the prompt. Holding `d` cannot confirm. |
 | `3` History | Also entered with `h` from the Library list. Focus the event list. Each row shows the recorded title, artist and time, newest event first. Opening a track or browsing a playlist never records a listen. The empty state points to `l` in Library. In History and Library, PgUp/PgDn change pages and `r` refreshes. Esc from History returns to Library. |
-| `4` Transfer | Today the body displays the command `robin netease playlists`. It has no source picker. Esc returns to Playlists. The separate `netease`, `qq-music` and `kugou` commands support `playlists`, `tracks <playlist-id>` and `logout`. The commands send playlist data to stdout and QR prompts to the interactive terminal on stderr. |
+| `4` Transfer | Select a music platform with Up or Down and press Enter to sign in. Press `c` to confirm clearing a saved sign-in, or Esc to go back. The separate `netease`, `qq-music` and `kugou` commands support `playlists`, `tracks <playlist-id>` and `logout`. The commands send playlist data to stdout and QR prompts to the interactive terminal on stderr. |
 
 On a same-page Library refresh, keep the track by ID or use the nearest remaining index. A new page starts at the top. History reloads its current page on return and keeps the event by ID when present. Playlists restores the playlist by ID and the entry by membership ID where available. Two occurrences of the same track must remain distinguishable. Resizing from two panes to one while navigating entries keeps the entries visible. [Shell](../cli/src/tui/app.ts) · [Playlist browser](../cli/src/features/playlists/playlist-screen.ts) · [Library](../cli/src/features/library/library-screen.ts) · [History](../cli/src/features/listening-history/history-screen.ts)
 
@@ -89,9 +89,9 @@ In the wide sketch the title has 40 cells, and in the narrow sketch it has 51. R
 
 ## Transfer and sign-in
 
-### Sign-in panel for review
+### Sign-in panel
 
-From Transfer choose NetEase Cloud Music, QQ Music or Kugou Music. The service checks for a reusable local sign-in. If authorized, focus the account playlist list. Otherwise show the provider, scan instruction, current state, expiry and Esc Back. Keep keyboard focus on the panel controls. Poll at the interval returned by the service. After a scan, change the instruction to **Confirm in the provider app**. Keep the same challenge still as the status changes.
+From Transfer choose NetEase Cloud Music, QQ Music or Kugou Music. The service checks for a reusable local sign-in. Once authorized, the panel confirms sign-in. The account playlist view is tracked in [Issue #14](https://github.com/LING71671/Robin/issues/14). While waiting, the panel shows the provider, scan instruction, current state, expiry and Esc Back. It polls at the interval returned by the service. After a scan, the instruction changes to **Confirm in the provider app** and the challenge stays in place.
 
 Both sketches encode the synthetic text `ROBIN-DEMO-23`. The vertical guides in the drawings mark the edges of the light backing and sit outside the symbol. The same code appears at both sizes so its quiet zone can be compared directly. A scannable render must encode the original provider challenge, with dark charcoal-brown modules on solid warm white and an uninterrupted four-module quiet zone on every side. Keep text, focus marks and motion outside that area.
 
@@ -176,7 +176,7 @@ Expiry replaces the code with **Code expired** and focuses **Retry**. On failure
 
 ### Import review and file export
 
-The following screens are the V0.1 transfer design. The current Transfer page provides command guidance.
+The following screens are the V0.1 transfer design. Transfer currently includes the provider picker and sign-in panel.
 
 1. **Choose the input.** Open a Robin JSON v1 file, or sign in and select an account playlist. Keep the source name and playlist name visible. For a platform read, show retrieved and expected counts where known. For example, **Night Train · 60 of 84 entries · page 3 failed** offers Retry first. A separate **Review 60 available entries** action carries the partial-result warning into review. Opening a file, selecting a playlist or accepting a partial read leaves the library untouched.
 2. **Review the changes.** Show the destination library and counts for new tracks, duplicates, uncertain matches and invalid entries. Open a group to inspect a row, the proposed local match and any conflicting fields or validation reason. Reuse a reliable match, resolve or skip uncertain records, and exclude invalid ones. Offer an ordered copy, skip, or append missing tracks to a selected playlist. Show the resulting entry order, including repetitions. Esc from a row returns to its group. Cancelling the preview discards the staged decisions.

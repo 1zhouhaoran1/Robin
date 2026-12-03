@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { RGBA } from "@opentui/core";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
 import type { Playlist, PlaylistsApi } from "../src/api/playlists";
+import type { MusicPlatform, ProviderSession, ProviderSignInApi } from "../src/api/provider-sign-in";
 import type { TracksApi } from "../src/api/tracks";
 import { mountLibraryApp } from "../src/tui/app";
 import { fitCells } from "../src/tui/cells";
@@ -39,6 +40,91 @@ function localPlaylists(initial: readonly Playlist[] = []) {
   };
   return { api, items };
 }
+
+test("scans inside Transfer, keeps one challenge across resizes, and retries after expiry", async () => {
+  await using setup = await createTestRenderer({ width: 80, height: 24 });
+  const { api } = localPlaylists();
+  const nextStatus = Promise.withResolvers<ProviderSession>();
+  const expiredStatus = Promise.withResolvers<ProviderSession>();
+  let polls = 0;
+  const starts: MusicPlatform[] = [];
+  const cancelled: string[] = [];
+  const qr = { content: "https://example.test/robin/qr", expiresAt: new Date(Date.now() + 60_000).toISOString() };
+  const platform: MusicPlatform = "qq-music";
+  const first = { id: "first", platform, qr, pollAfterMs: 10, status: "waiting-for-scan" } as const;
+  const providerSignIn: ProviderSignInApi = {
+    async start(key) {
+      starts.push(key);
+      return starts.length === 1 ? first : { ...first, id: "retry", pollAfterMs: 60_000 };
+    },
+    poll: async () => (++polls === 1 ? nextStatus.promise : expiredStatus.promise),
+    cancel: async (id) => { cancelled.push(id); },
+    clearSavedCredential: async () => { throw new Error("Unexpected clear"); },
+  };
+  const app = mountLibraryApp(setup.renderer, library, { history, playlists: api, providerSignIn, reduceMotion: true });
+  try {
+    setup.mockInput.pressKey("4");
+    await setup.waitForFrame((frame) => frame.includes("Choose a music platform"));
+    await setup.mockInput.pressArrow("down");
+    setup.mockInput.pressEnter();
+    const wide = await setup.waitForFrame((frame) => frame.includes("Waiting for scan") && frame.includes("▀"));
+    expect(wide).toContain("Scan with the QQ Music app.");
+    expect(starts).toEqual([platform]);
+    setup.resize(60, 20);
+    const tooShort = await setup.waitForFrame((frame) => frame.includes("Code needs") && frame.includes("Back (Esc)"));
+    expect(tooShort).not.toContain("▀");
+    setup.resize(60, 26);
+    await setup.waitForFrame((frame) => frame.includes("Scan with the QQ Music app.") && frame.includes("▀"));
+    expect(starts).toEqual([platform]);
+    nextStatus.resolve({ ...first, status: "waiting-for-confirmation" });
+    await setup.waitForFrame((frame) => frame.includes("Confirm in the provider app.") && frame.includes("▀"));
+    expiredStatus.resolve({ id: first.id, platform, status: "expired" });
+    await setup.waitForFrame((frame) => frame.includes("Code expired") && frame.includes("Retry (Enter)"));
+    setup.mockInput.pressEnter();
+    await setup.waitForFrame((frame) => frame.includes("Waiting for scan") && frame.includes("▀"));
+    expect(starts).toEqual([platform, platform]);
+    setup.mockInput.pressKey("1");
+    await setup.waitForFrame((frame) => frame.includes("No local playlists yet."));
+    await setup.waitFor(() => cancelled.includes("retry"));
+    expect(cancelled).toEqual(["first", "retry"]);
+    setup.mockInput.pressKey("4");
+    await setup.waitForFrame((frame) => frame.includes("> QQ Music"));
+  } finally {
+    app.destroy();
+  }
+});
+
+test("restores saved sign-in and only clears the chosen platform after confirmation", async () => {
+  await using setup = await createTestRenderer({ width: 80, height: 24 });
+  const { api } = localPlaylists();
+  const cleared: MusicPlatform[] = [];
+  const providerSignIn: ProviderSignInApi = {
+    start: async (platform) => ({ id: "restored", platform, status: "authorized" }),
+    poll: async () => { throw new Error("No QR poll needed"); },
+    cancel: async () => {},
+    clearSavedCredential: async (platform) => { cleared.push(platform); },
+  };
+  const app = mountLibraryApp(setup.renderer, library, { history, playlists: api, providerSignIn, reduceMotion: true });
+  try {
+    setup.mockInput.pressKey("4");
+    await setup.waitForFrame((frame) => frame.includes("> NetEase Cloud Music"));
+    setup.mockInput.pressEnter();
+    const restored = await setup.waitForFrame((frame) => frame.includes("Signed in."));
+    expect(restored).not.toContain("▀");
+    setup.mockInput.pressEnter();
+    await setup.waitForFrame((frame) => frame.includes("> Cancel"));
+    setup.mockInput.pressEnter();
+    await setup.waitForFrame((frame) => frame.includes("Signed in."));
+    expect(cleared).toEqual([]);
+    setup.mockInput.pressEnter();
+    await setup.mockInput.pressArrow("right");
+    setup.mockInput.pressEnter();
+    await setup.waitForFrame((frame) => frame.includes("Saved sign-in cleared for NetEase Cloud Music."));
+    expect(cleared).toEqual(["netease"]);
+  } finally {
+    app.destroy();
+  }
+});
 
 async function waitForMotionFrame(setup: TestRendererSetup, matches: (frame: string) => boolean) {
   const deadline = performance.now() + 1200;
