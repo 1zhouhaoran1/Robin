@@ -31,9 +31,8 @@ class ProviderRoutesTest {
                 assertEquals(401, denied.status)
                 assertEquals("urn:robin:problem:unauthorized", denied.json.path("type").stringValue())
             }
-            for (platform in listOf("qq-music", "kugou")) {
-                assertProblem(api.post("/provider-sessions", """{"platform":"$platform"}"""), 422, "provider-not-enabled")
-            }
+            assertProblem(api.post("/provider-sessions", """{"platform":"qq-music"}"""), 422, "provider-not-enabled")
+            assertTrue(app.getBeansOfType(ProviderRegistration::class.java).values.any { it.platform == ProviderPlatform.KUGOU })
             assertProblem(api.post("/provider-sessions", """{"platform":"unknown"}"""), 400, "invalid-request")
             assertProblem(api.delete("/provider-credentials/unknown"), 400, "invalid-request")
             assertProblem(api.get("/provider-sessions/not-a-uuid"), 400, "invalid-request")
