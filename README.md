@@ -79,7 +79,7 @@ in the current view. These screenshots were captured from a real run of the
 current build in a 110×30 terminal, with synthetic data.
 
 The empty Playlists view lets you create a playlist. The import entry opens
-the Transfer view, which currently shows a command to try.
+the Transfer view, where you can select a music platform and sign in.
 
 ![Playlists view, empty library, robin mascot in the open space](docs/images/tui-playlists-empty.png)
 
@@ -105,7 +105,7 @@ artist and UTC time:
 | `1` Playlists | ↑↓, Enter, `n`, `r`, Tab, Esc, `q` | Browse local playlists, open one in saved order, create a playlist |
 | `2` Library | `a`, `e`, `d`, `f`, `/`, `r`, `l`, `h`, PgUp/PgDn, `q` | Add, edit, delete (`d` then `y` or Esc), favorite, search, page, record a listen, open history |
 | `3` History | `r`, Esc, `q` | Read recorded listens, newest first |
-| `4` Transfer | Esc, `q` | See the NetEase playlist command |
+| `4` Transfer | ↑↓, Enter, `c`, Esc, `q` | Select a music platform, sign in by QR code, or clear a saved sign-in |
 
 `1`–`4` switch views outside a text field. Escape dismisses a form or returns to
 a parent view (Library from History, Playlists from Transfer). Set
@@ -214,7 +214,8 @@ Implemented and verified in the current build:
   track changes or is deleted.
 - **NetEase Cloud Music, QQ Music and Kugou Music** have service adapters and
   CLI commands for QR sign-in, listing account playlists, reading ordered
-  tracks as JSON and signing out. The OpenTUI import workflow is still pending.
+  tracks as JSON and signing out. Transfer supports QR sign-in and clearing a
+  saved sign-in inside OpenTUI.
 - **Windows x64 package**: self-contained ZIP verified with a simulated fresh
   user profile, including keyboard checks of the local library and history.
 
@@ -223,10 +224,9 @@ Implemented and verified in the current build:
 Not in the current build; the [product requirements](docs/PRD.md) define them as
 release scope:
 
-- **OpenTUI sign-in and playlist selection** for [all three platforms](docs/PRD.md#v01-platform-coverage).
-  The Transfer view currently shows only the NetEase CLI command. End-to-end
-  release acceptance still requires testing each platform through OpenTUI,
-  from QR sign-in through confirmed import.
+- **OpenTUI account playlist selection** for [all three platforms](docs/PRD.md#v01-platform-coverage).
+  End-to-end release acceptance covers each platform from QR sign-in through
+  confirmed import.
 - **Import into the local library**: preview by category and explicit
   confirmation before any write. Today's platform reads print JSON only.
 - **Playlist file exchange**: export a playlist as a Robin JSON v1 file and

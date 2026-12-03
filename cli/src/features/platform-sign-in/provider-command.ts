@@ -1,5 +1,5 @@
 import { LocalApiClient, LocalApiProblem } from "../../api/client";
-import { createProviderSignInApi, providerPlaylistTracksPath, type MusicPlatform, type ProviderSignInApi } from "../../api/provider-sign-in";
+import { createProviderSignInApi, providerNames, providerPlaylistTracksPath, type MusicPlatform, type ProviderSignInApi } from "../../api/provider-sign-in";
 import { startLocalService } from "../../runtime/local-service";
 import { endProviderSession, signInToProvider } from "./sign-in-flow";
 import { renderTerminalQr } from "./terminal-qr";
@@ -11,12 +11,6 @@ type PlaylistTracks = {
   warning?: { message: string } | null;
 };
 
-const names: Record<MusicPlatform, string> = {
-  netease: "NetEase Cloud Music",
-  "qq-music": "QQ Music",
-  kugou: "Kugou Music",
-};
-
 export function providerUsage(platform: MusicPlatform): string {
   return [
     `  robin ${platform} playlists`,
@@ -26,7 +20,7 @@ export function providerUsage(platform: MusicPlatform): string {
 }
 
 export async function runProviderCommand(platform: MusicPlatform, args: readonly string[]): Promise<number> {
-  const name = names[platform];
+  const name = providerNames[platform];
   const [action, playlistId = ""] = args;
   const validAction = (action === "playlists" || action === "logout") && args.length === 1;
   const validId = platform === "netease" ? /^[1-9][0-9]{0,19}$/.test(playlistId) : playlistId.length > 0;
@@ -83,7 +77,7 @@ export async function runProviderCommand(platform: MusicPlatform, args: readonly
 }
 
 async function signIn(api: ProviderSignInApi, platform: MusicPlatform, signal: AbortSignal): Promise<string> {
-  const name = names[platform];
+  const name = providerNames[platform];
   let shownQr: string | undefined;
   let shownStatus: string | undefined;
   const result = await signInToProvider(api, platform, {

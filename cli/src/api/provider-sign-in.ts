@@ -2,6 +2,12 @@ import type { LocalApiClient } from "./client";
 
 export type MusicPlatform = "netease" | "qq-music" | "kugou";
 
+export const providerNames = {
+  netease: "NetEase Cloud Music",
+  "qq-music": "QQ Music",
+  kugou: "Kugou Music",
+} satisfies Record<MusicPlatform, string>;
+
 interface ProviderSessionIdentity {
   readonly id: string;
   readonly platform: MusicPlatform;

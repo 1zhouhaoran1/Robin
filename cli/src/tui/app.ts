@@ -4,11 +4,13 @@ import {
 } from "@opentui/core";
 import type { ListeningHistoryApi } from "../api/listening-history";
 import type { PlaylistsApi } from "../api/playlists";
+import type { ProviderSignInApi } from "../api/provider-sign-in";
 import type { TracksApi } from "../api/tracks";
 import { createLibraryScreen, type LibraryScreen } from "../features/library/library-screen";
 import { LibraryController } from "../features/library/library-state";
 import { createHistoryScreen } from "../features/listening-history/history-screen";
 import { createPlaylistScreen } from "../features/playlists/playlist-screen";
+import { createPlatformSignInScreen } from "../features/platform-sign-in/platform-sign-in-screen";
 import { canShowRobin, createRobinBird } from "./components/robin-bird";
 import { fitCells } from "./cells";
 import { palette } from "./theme";
@@ -25,6 +27,7 @@ type AppOptions = {
   readonly onQuit?: () => void;
   readonly history?: ListeningHistoryApi;
   readonly playlists?: PlaylistsApi;
+  readonly providerSignIn?: ProviderSignInApi;
   readonly reduceMotion?: boolean;
 };
 const navigation: readonly Destination[] = ["Playlists", "Library", "History", "Transfer"];
@@ -84,14 +87,7 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
   const playlists = options.playlists === undefined ? undefined : createPlaylistScreen(renderer, options.playlists, {
     goToTransfer: () => open("Transfer"), onQuit: requestQuit, onState: updateBird, onCreated: confirmPlaylist,
   });
-  const transfer = new BoxRenderable(renderer, {
-    id: "transfer-screen", width: "100%", height: "100%", flexDirection: "column", gap: 1, padding: 1,
-  });
-  transfer.add(new TextRenderable(renderer, { content: "Transfer", fg: palette.ink }));
-  transfer.add(new TextRenderable(renderer, {
-    content: "Browse NetEase Cloud Music playlists from the terminal:\nrobin netease playlists",
-    fg: palette.ink, wrapMode: "word",
-  }));
+  const transfer = createPlatformSignInScreen(renderer, options.providerSignIn);
 
   function tabLabels() {
     return navigation.map((item, i) => item === destination ? `[${i + 1} ${item}]` : ` ${i + 1} ${item} `);
@@ -134,7 +130,8 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
       ]);
     }
     paintMarker(width);
-    const keys = destination === "Transfer" ? "  Esc Playlists   q Quit" : "";
+    const keys = destination === "Transfer"
+      ? (options.providerSignIn === undefined ? "  Esc Playlists   q Quit" : "   q Quit") : "";
     footerRule.content = "─".repeat(width);
     const labels = renderer.width < 72 ? "1 Playlists  2 Library  3 History  4 Transfer" : "1-4 Choose view";
     footer.content = fitCells(labels + keys, width);
@@ -221,10 +218,11 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
       history ??= createHistoryScreen(renderer, options.history, { onBack: () => open("Library"), onQuit: requestQuit });
       view = history;
     } else if (next === "Transfer" && shared) {
-      view = { root: transfer, show: () => { transfer.visible = true; }, destroy: () => transfer.destroyRecursively() };
+      view = transfer;
     } else return;
     dismissConfirmation();
     if (current !== undefined) {
+      if (current === transfer) transfer.hide();
       renderer.currentFocusedRenderable?.blur();
       current.root.visible = false;
       content.remove(current.root);
@@ -250,6 +248,10 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
     }
     dismissConfirmation();
     if (renderer.currentFocusedRenderable instanceof InputRenderable) return;
+    if (destination === "Transfer" && transfer.key(key.name)) {
+      key.preventDefault();
+      return;
+    }
     if (destination === "Transfer" && (key.name === "escape" || key.name === "q")) {
       key.preventDefault();
       if (key.name === "escape") open("Playlists");
@@ -265,6 +267,7 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
   function requestQuit() {
     if (closing) return;
     closing = true;
+    if (destination === "Transfer") transfer.hide();
     dismissConfirmation();
     settleMarker();
     paintMarker();
@@ -281,6 +284,7 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
     if (renderer.width < 72) settleMarker();
     if (!canShowRobin(renderer.width, renderer.height)) dismissConfirmation();
     paintChrome();
+    if (destination === "Transfer") transfer.resize();
     updateBird();
   }
 
@@ -298,18 +302,20 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
       history?.destroy();
       library.destroy();
       playlists?.destroy();
-      if (!transfer.isDestroyed) transfer.destroyRecursively();
+      transfer.destroy();
       if (!shell.isDestroyed) shell.destroyRecursively();
     },
   };
 }
 
 /** Opens the interactive terminal interface and resolves once the user quits. */
-export async function runTui(tracks: TracksApi, history: ListeningHistoryApi, playlists: PlaylistsApi): Promise<void> {
+export async function runTui(
+  tracks: TracksApi, history: ListeningHistoryApi, playlists: PlaylistsApi, providerSignIn: ProviderSignInApi,
+): Promise<void> {
   const quit = Promise.withResolvers<void>();
   const renderer = await createCliRenderer({ exitOnCtrlC: true, onDestroy: () => quit.resolve() });
   const app = mountLibraryApp(renderer, tracks, {
-    history, playlists, onQuit: quit.resolve, reduceMotion: process.env.ROBIN_REDUCE_MOTION === "1",
+    history, playlists, providerSignIn, onQuit: quit.resolve, reduceMotion: process.env.ROBIN_REDUCE_MOTION === "1",
   });
   try {
     await quit.promise;
