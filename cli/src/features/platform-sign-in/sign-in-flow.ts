@@ -21,6 +21,7 @@ export async function signInToProvider(
   { signal, onWaiting }: SignInOptions,
 ): Promise<ProviderSignInResult> {
   let session = await api.start(platform, signal);
+  if (session.platform !== platform) throw new Error("The service started a session for a different platform.");
   const id = session.id;
   let keepSession = false;
 
@@ -42,6 +43,9 @@ export async function signInToProvider(
           onWaiting(session);
           await delay(session.pollAfterMs, undefined, { signal });
           session = await api.poll(id, signal);
+          if (session.id !== id || session.platform !== platform) {
+            throw new Error("The service returned a different sign-in session.");
+          }
           break;
         default:
           throw new Error("The service returned an unknown sign-in status.");
