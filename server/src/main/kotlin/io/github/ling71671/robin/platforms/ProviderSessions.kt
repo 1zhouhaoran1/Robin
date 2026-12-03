@@ -27,7 +27,7 @@ internal class ProviderSessions<C : Any, Q : Any, A : Any>(
     private var current: Session<C, Q, A>? = null
     private var startGeneration = 0L
 
-    override fun start(): ProviderSessionView {
+    override fun start(): ProviderSessionView = withChallengeCleanup { detach ->
         val (generation, saved) = synchronized(lock) {
             ++startGeneration to credentialOperation { store.read(provider.platform) }
         }
@@ -45,7 +45,10 @@ internal class ProviderSessions<C : Any, Q : Any, A : Any>(
             synchronized(lock) { requireCurrentStart(generation) }
             val challenge = provider.startChallenge(clock)
             val now = clock.instant()
-            if (!now.isBefore(challenge.qr.expiresAt)) throw ProviderUnavailable()
+            if (!now.isBefore(challenge.qr.expiresAt)) {
+                detach(challenge.state)
+                throw ProviderUnavailable()
+            }
             Session<C, Q, A>(
                 challenge = challenge,
                 nextPollAt = nextCheck(now, challenge, challenge.pollAfterMs),
@@ -54,20 +57,23 @@ internal class ProviderSessions<C : Any, Q : Any, A : Any>(
         }
 
         return synchronized(lock) {
-            requireCurrentStart(generation)
-            removeCurrent()
+            if (generation != startGeneration) {
+                next.challenge?.let { detach(it.state) }
+                throw ProviderUnavailable()
+            }
+            removeCurrent(detach)
             current = next
             directory.add(next.id, this)
             view(next, clock.instant())
         }
     }
 
-    override fun poll(id: UUID): ProviderSessionView {
+    override fun poll(id: UUID): ProviderSessionView = withChallengeCleanup { detach ->
         val (session, challenge, pending) = synchronized(lock) {
             val session = currentSession(id)
             val now = clock.instant()
             val challenge = session.challenge ?: return view(session, now)
-            if (expire(session, now) || session.polling || now.isBefore(checkNotNull(session.nextPollAt))) {
+            if (expire(session, now, detach) || session.polling || now.isBefore(checkNotNull(session.nextPollAt))) {
                 return view(session, now)
             }
             session.polling = true
@@ -80,7 +86,7 @@ internal class ProviderSessions<C : Any, Q : Any, A : Any>(
             val credential = synchronized(lock) {
                 currentSession(id)
                 val now = clock.instant()
-                if (expire(session, now)) return view(session, now)
+                if (expire(session, now, detach)) return view(session, now)
                 when (result) {
                     is ProviderAuthorization.Authorized -> {
                         session.awaitingConfirmation = true
@@ -91,11 +97,11 @@ internal class ProviderSessions<C : Any, Q : Any, A : Any>(
                         when (result) {
                             ProviderAuthorization.WaitingForScan -> session.awaitingConfirmation = false
                             ProviderAuthorization.WaitingForConfirmation -> session.awaitingConfirmation = true
-                            ProviderAuthorization.Expired -> endChallenge(session)
-                            ProviderAuthorization.Rejected -> fail(session, "authorization-rejected")
-                            ProviderAuthorization.Failed -> fail(session, "provider-error")
+                            ProviderAuthorization.Expired -> endChallenge(session, detach)
+                            ProviderAuthorization.Rejected -> fail(session, "authorization-rejected", detach)
+                            ProviderAuthorization.Failed -> fail(session, "provider-error", detach)
                         }
-                        reschedule(session, challenge, now, challenge.pollAfterMs)
+                        if (session.challenge != null) reschedule(session, challenge, now, challenge.pollAfterMs)
                         return view(session, now)
                     }
                 }
@@ -104,9 +110,9 @@ internal class ProviderSessions<C : Any, Q : Any, A : Any>(
             synchronized(lock) {
                 currentSession(id)
                 val now = clock.instant()
-                if (!expire(session, now)) {
+                if (!expire(session, now, detach)) {
                     if (account == null) {
-                        fail(session, "authorization-rejected")
+                        fail(session, "authorization-rejected", detach)
                     } else {
                         credentialOperation {
                             val bytes = provider.encodeCredential(credential)
@@ -117,7 +123,7 @@ internal class ProviderSessions<C : Any, Q : Any, A : Any>(
                             }
                         }
                         session.account = account
-                        endChallenge(session)
+                        endChallenge(session, detach)
                     }
                 }
                 return view(session, now)
@@ -126,7 +132,7 @@ internal class ProviderSessions<C : Any, Q : Any, A : Any>(
             synchronized(lock) {
                 currentSession(id)
                 val now = clock.instant()
-                if (!expire(session, now)) {
+                if (!expire(session, now, detach)) {
                     val delay = session.delayMs + minOf(session.delayMs, challenge.maxBackoffMs - session.delayMs)
                     reschedule(session, challenge, now, delay)
                 }
@@ -135,7 +141,7 @@ internal class ProviderSessions<C : Any, Q : Any, A : Any>(
         } catch (_: ProviderCredentialStoreError) {
             synchronized(lock) {
                 currentSession(id)
-                fail(session, "credential-store-error")
+                fail(session, "credential-store-error", detach)
                 return view(session, clock.instant())
             }
         } finally {
@@ -143,16 +149,16 @@ internal class ProviderSessions<C : Any, Q : Any, A : Any>(
         }
     }
 
-    override fun cancel(id: UUID) {
+    override fun cancel(id: UUID) = withChallengeCleanup { detach ->
         synchronized(lock) {
-            if (current?.id == id) removeCurrent()
+            if (current?.id == id) removeCurrent(detach)
         }
     }
 
-    override fun clear() {
+    override fun clear() = withChallengeCleanup { detach ->
         synchronized(lock) {
             startGeneration++
-            removeCurrent()
+            removeCurrent(detach)
             credentialOperation { store.clear(provider.platform) }
         }
     }
@@ -178,29 +184,40 @@ internal class ProviderSessions<C : Any, Q : Any, A : Any>(
         if (generation != startGeneration) throw ProviderUnavailable()
     }
 
-    private fun removeCurrent() {
+    private fun removeCurrent(detach: (Q) -> Unit) {
         current?.let {
             directory.remove(it.id, this)
-            endChallenge(it)
+            endChallenge(it, detach)
         }
         current = null
     }
 
-    private fun expire(session: Session<C, Q, A>, now: Instant): Boolean {
+    private fun expire(session: Session<C, Q, A>, now: Instant, detach: (Q) -> Unit): Boolean {
         val challenge = session.challenge ?: return true
         if (now.isBefore(challenge.qr.expiresAt)) return false
-        endChallenge(session)
+        endChallenge(session, detach)
         return true
     }
 
-    private fun endChallenge(session: Session<C, Q, A>) {
+    private fun endChallenge(session: Session<C, Q, A>, detach: (Q) -> Unit) {
+        session.challenge?.let { detach(it.state) }
         session.challenge = null
         session.pending = null
     }
 
-    private fun fail(session: Session<C, Q, A>, code: String) {
+    private fun fail(session: Session<C, Q, A>, code: String, detach: (Q) -> Unit) {
         session.failureCode = code
-        endChallenge(session)
+        endChallenge(session, detach)
+    }
+
+    private inline fun <T> withChallengeCleanup(operation: ((Q) -> Unit) -> T): T {
+        var detached: Q? = null
+        try {
+            return operation { state -> detached = state }
+        } finally {
+            // The state was detached under the session lock. Transport shutdown happens outside it.
+            detached?.let(provider::closeChallenge)
+        }
     }
 
     private fun reschedule(session: Session<C, Q, A>, challenge: ProviderChallenge<Q>, now: Instant, delayMs: Long) {

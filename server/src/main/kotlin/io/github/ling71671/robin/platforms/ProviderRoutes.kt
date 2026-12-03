@@ -2,6 +2,9 @@ package io.github.ling71671.robin.platforms
 
 import io.github.ling71671.robin.platforms.netease.NetEaseHttp
 import io.github.ling71671.robin.platforms.netease.NetEaseProvider
+import io.github.ling71671.robin.platforms.qqmusic.QqMusicHttp
+import io.github.ling71671.robin.platforms.qqmusic.QqMusicMqtt
+import io.github.ling71671.robin.platforms.qqmusic.QqMusicProvider
 import jakarta.servlet.http.HttpServletResponse
 import java.net.URI
 import java.nio.file.Path
@@ -29,6 +32,9 @@ import tools.jackson.databind.JsonNode
 internal class ProviderConfiguration {
     @Bean
     fun netEaseRegistration(): ProviderRegistration = ProviderRegistration.of(NetEaseProvider(NetEaseHttp()))
+
+    @Bean
+    fun qqMusicRegistration(): ProviderRegistration = ProviderRegistration.of(QqMusicProvider(QqMusicHttp(), QqMusicMqtt()))
 
     @Bean
     fun providerRegistry(registrations: List<ProviderRegistration>): ProviderRegistry {

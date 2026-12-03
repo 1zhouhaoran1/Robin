@@ -23,7 +23,7 @@ class ProviderRoutesTest {
     lateinit var temporary: Path
 
     @Test
-    fun productionRoutesAuthenticateAndDistinguishUnknownFromDisabledPlatforms() {
+    fun productionRoutesAuthenticateAndRegisterAllThreePlatforms() {
         TestApplications.start(temporary.resolve("library.db")).use { app ->
             val api = LocalApiTestClient(TestApplications.port(app))
             for (route in listOf("/provider-sessions", "/provider-sessions;version=1")) {
@@ -31,8 +31,9 @@ class ProviderRoutesTest {
                 assertEquals(401, denied.status)
                 assertEquals("urn:robin:problem:unauthorized", denied.json.path("type").stringValue())
             }
-            assertProblem(api.post("/provider-sessions", """{"platform":"qq-music"}"""), 422, "provider-not-enabled")
-            assertTrue(app.getBeansOfType(ProviderRegistration::class.java).values.any { it.platform == ProviderPlatform.KUGOU })
+            assertEquals(ProviderPlatform.NETEASE, app.getBean("netEaseRegistration", ProviderRegistration::class.java).platform)
+            assertEquals(ProviderPlatform.QQ_MUSIC, app.getBean("qqMusicRegistration", ProviderRegistration::class.java).platform)
+            assertEquals(ProviderPlatform.KUGOU, app.getBean("kugouRegistration", ProviderRegistration::class.java).platform)
             assertProblem(api.post("/provider-sessions", """{"platform":"unknown"}"""), 400, "invalid-request")
             assertProblem(api.delete("/provider-credentials/unknown"), 400, "invalid-request")
             assertProblem(api.get("/provider-sessions/not-a-uuid"), 400, "invalid-request")

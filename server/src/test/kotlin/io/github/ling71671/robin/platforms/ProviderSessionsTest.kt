@@ -115,6 +115,29 @@ class ProviderSessionsTest {
         assertEquals("waiting-for-scan", registry.start(first.platform).status)
     }
 
+    @Test
+    fun detachedChallengeClosesOutsideThePlatformLock() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val old = registry.start(first.platform)
+        first.close = {
+            entered.countDown()
+            assertTrue(release.await(5, SECONDS))
+        }
+        Executors.newVirtualThreadPerTaskExecutor().use { executor ->
+            val cancel = executor.submit { registry.cancel(old.id) }
+            try {
+                assertTrue(entered.await(3, SECONDS))
+                val next = executor.submit<ProviderSessionView> { registry.start(first.platform) }.get(2, SECONDS)
+                assertEquals("waiting-for-scan", next.status)
+                assertFailsWith<ProviderSessionNotFound> { registry.session(old.id) }
+            } finally {
+                release.countDown()
+            }
+            cancel.get(5, SECONDS)
+        }
+    }
+
     private fun assertLateAuthorizationIgnored(clear: Boolean) {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -170,6 +193,7 @@ internal class FixtureProvider(
 ) : MusicProvider<String, Int, String> {
     var poll: () -> ProviderAuthorization<String> = { ProviderAuthorization.WaitingForConfirmation }
     var verify: (String) -> ProviderAccount<String>? = { ProviderAccount("account", it) }
+    var close: () -> Unit = {}
     var playlistId = "playlist"
     var warning: ProviderWarningCode? = null
 
@@ -181,6 +205,7 @@ internal class FixtureProvider(
         pollAfterMs = intervalMs, maxBackoffMs = intervalMs * 4,
     )
     override fun pollChallenge(challenge: Int) = poll()
+    override fun closeChallenge(challenge: Int) = close()
     override fun playlists(account: ProviderAccount<String>, checkSession: () -> Unit) =
         listOf(ProviderPlaylist(playlistId, "Fixture playlist", null))
 

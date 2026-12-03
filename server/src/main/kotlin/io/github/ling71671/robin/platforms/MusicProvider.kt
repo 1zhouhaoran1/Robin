@@ -10,6 +10,7 @@ internal interface MusicProvider<Credential : Any, Challenge : Any, Context : An
     fun verifyAccount(credential: Credential): ProviderAccount<Context>?
     fun startChallenge(clock: Clock): ProviderChallenge<Challenge>
     fun pollChallenge(challenge: Challenge): ProviderAuthorization<Credential>
+    fun closeChallenge(challenge: Challenge) {}
     fun playlists(account: ProviderAccount<Context>, checkSession: () -> Unit): List<ProviderPlaylist>
     fun tracks(account: ProviderAccount<Context>, playlistId: String, checkSession: () -> Unit): ProviderPlaylistTracks
 }

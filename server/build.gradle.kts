@@ -27,6 +27,10 @@ dependencies {
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
     implementation("net.java.dev.jna:jna-platform:5.17.0")
+    implementation("com.google.zxing:core:3.5.4")
+    implementation("io.netty:netty-codec-mqtt")
+    implementation("io.netty:netty-codec-http")
+    implementation("io.netty:netty-handler")
     runtimeOnly("org.xerial:sqlite-jdbc")
 
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
