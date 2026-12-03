@@ -1,10 +1,239 @@
 # Robin
 
-Robin is a local-first personal music library for the terminal. An OpenTUI client talks to a local Kotlin REST service that stores the library in SQLite. See the [product requirements](docs/PRD.md), the [architecture](docs/ARCHITECTURE.md), the [local API](docs/API.md), and the [terminal interface guide](docs/TUI.md).
+Robin is a local-first personal music library for the terminal. A keyboard-driven
+OpenTUI client (Bun + TypeScript) talks to a local Kotlin REST service that keeps
+the whole library in one SQLite file on your machine. Tracks, ordered playlists
+and listening history stay local; no account is needed for them. Platform
+sign-in is only used to read playlists from your own music account.
+
+Robin is pre-release: v0.1 is in development. [What works today](#what-works-today)
+lists the implemented workflows and [planned for v0.1](#planned-for-v01) lists the
+rest of the release scope.
+
+## Quick start
+
+### Build a Windows x64 ZIP
+
+There is no prebuilt v0.1 ZIP on GitHub Releases yet. To build one from a
+checkout, open Git Bash at the repository root on Windows x64. You need an
+x64 JDK 21, Bun 1.4 or newer, Node.js with pnpm and Python with pywinpty.
+The package includes the client, service archive and a Java runtime.
+
+```sh
+bash scripts/package-windows.sh
+```
+
+The script verifies the zip against a simulated fresh user profile before it
+finishes. Extract `.pack/robin-win-x64.zip` on the target machine, open the
+`robin-win-x64` folder in PowerShell and run `.\robin.cmd`. The target
+needs Windows 10 (version 1809 or later) or Windows 11 and an x64 CPU with
+SSE4.2. You can run `.\robin.cmd track list` and the other commands without
+installing Java, Bun or Node.js on the target machine. See
+[packaging](docs/PACKAGING.md) for build requirements, verification coverage and
+its limits.
+
+### From source
+
+Start at the repository root with JDK 21, Bun 1.4 or newer and Node.js with
+pnpm on your path. The Gradle Wrapper installs the pinned Gradle version on
+first use.
+
+```sh
+./gradlew :server:bootJar          # in PowerShell use .\gradlew.bat :server:bootJar
+cd cli
+pnpm install --frozen-lockfile
+pnpm start                         # opens the TUI in an interactive terminal
+```
+
+Press `q` to quit. From `cli/`, add a track and list it as JSON. Errors go to
+stderr.
+
+```sh
+pnpm start track add "Midnight Walk" "North Harbor"
+pnpm start track list
+```
+
+To record a listen, run `pnpm start history record <track-id>`, replacing
+`<track-id>` with the `id` from the list, as in the [command examples](#command-mode).
+
+The client starts the local service for each launch and stops it on exit. It
+finds the archive at `server/build/libs/robin-server.jar`, or where
+`ROBIN_SERVER_JAR` points.
+
+### Where the library lives
+
+| Platform | Default library file |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\Robin\robin.db` |
+| macOS | `~/Library/Application Support/Robin/robin.db` |
+| Linux | `$XDG_DATA_HOME/Robin/robin.db`, default `~/.local/share/Robin/robin.db` |
+
+Set `ROBIN_LIBRARY_PATH` to keep the library anywhere else. The examples and
+screenshots below use synthetic tracks in a throwaway library file.
+
+## A look at the terminal
+
+The TUI opens on the Playlists view. Four views share one shell: `1` Playlists,
+`2` Library, `3` History, `4` Transfer. The footer always lists the keys available
+in the current view. These screenshots were captured from a real run of the
+current build in a 110×30 terminal, with synthetic data.
+
+The empty Playlists view lets you create a playlist. The import entry opens
+the Transfer view, which currently shows a command to try.
+
+![Playlists view, empty library, robin mascot in the open space](docs/images/tui-playlists-empty.png)
+
+Creating a playlist (`n`, type a name, Enter) keeps it in saved order beside its
+entries:
+
+![Playlists view with one created playlist and its empty entry pane](docs/images/tui-playlists.png)
+
+The Library view lists tracks newest first with search, favorites and a form for
+adding or editing:
+
+![Library view with three synthetic tracks and the add-track form](docs/images/tui-library.png)
+
+History shows manually recorded listens, newest first, with the recorded title,
+artist and UTC time:
+
+![History view with two recorded listens](docs/images/tui-history.png)
+
+### Views and keys
+
+| View | Keys | What you can do |
+| --- | --- | --- |
+| `1` Playlists | ↑↓, Enter, `n`, `r`, Tab, Esc, `q` | Browse local playlists, open one in saved order, create a playlist |
+| `2` Library | `a`, `e`, `d`, `f`, `/`, `r`, `l`, `h`, PgUp/PgDn, `q` | Add, edit, delete (`d` then `y` or Esc), favorite, search, page, record a listen, open history |
+| `3` History | `r`, Esc, `q` | Read recorded listens, newest first |
+| `4` Transfer | Esc, `q` | See the NetEase playlist command |
+
+`1`–`4` switch views outside a text field. Escape dismisses a form or returns to
+a parent view (Library from History, Playlists from Transfer). Set
+`ROBIN_REDUCE_MOTION=1` for static feedback instead of
+animations. The [terminal guide](docs/TUI.md) describes the shared shell in full.
+
+### Command mode
+
+Each example below is the actual output of the command shown above it, from one
+run against a throwaway library.
+
+```sh
+pnpm start track add "Midnight Walk" "North Harbor"
+```
+
+```json
+{
+  "id": "a93cf682-b750-4310-8a6a-2b7173d2c882",
+  "title": "Midnight Walk",
+  "artist": "North Harbor",
+  "favorite": false,
+  "createdAt": "2026-12-03T12:57:38.975Z"
+}
+```
+
+```sh
+pnpm start track list --limit 2
+```
+
+```json
+{
+  "items": [
+    {
+      "id": "a93cf682-b750-4310-8a6a-2b7173d2c882",
+      "title": "Midnight Walk",
+      "artist": "North Harbor",
+      "favorite": false,
+      "createdAt": "2026-12-03T12:57:38.975Z"
+    }
+  ],
+  "limit": 2,
+  "offset": 0,
+  "total": 1
+}
+```
+
+`track list` also accepts `--offset N`; without flags it prints the default page
+of 50, newest first.
+
+```sh
+pnpm start history record a93cf682-b750-4310-8a6a-2b7173d2c882
+```
+
+```json
+{
+  "id": 1,
+  "trackId": "a93cf682-b750-4310-8a6a-2b7173d2c882",
+  "title": "Midnight Walk",
+  "artist": "North Harbor",
+  "recordedAt": "2026-12-03T12:57:47.686Z"
+}
+```
+
+The recorded listen keeps its title, artist and time after the track is edited
+or deleted.
+
+### Read playlists from a music account
+
+From `cli/`, run the command for your platform.
+
+```sh
+pnpm start netease playlists
+pnpm start qq-music playlists
+pnpm start kugou playlists
+```
+
+If prompted, scan the terminal QR code with the corresponding music app and
+confirm on your phone. To read a playlist, use its ID from the JSON response.
+For example, replace `123456` with a NetEase Cloud Music playlist ID below.
+For QQ Music or Kugou Music, use `qq-music` or `kugou` in place of `netease` and
+the ID returned by that platform.
+
+```sh
+pnpm start netease tracks 123456
+pnpm start netease logout
+```
+
+An incomplete track read prints a warning and exits with status 1. On Windows,
+Robin uses the current user's DPAPI key to protect saved sign-ins and can
+restore a valid sign-in after restart. Other systems keep it in memory for
+one service process. `logout` clears the saved sign-in for that platform.
+These commands return playlist data without importing it into your library.
+
+## What works today
+
+Implemented and verified in the current build:
+
+- **Local library**: add, edit, delete with confirmation, favorite, search and
+  paged browsing in the TUI; `track list` and `track add` from the command line;
+  full CRUD in the [local API](docs/API.md).
+- **Ordered local playlists**: browse and create in the TUI, open a playlist in
+  saved order with intentional repetitions kept. Rename, delete and ordered
+  entry add/remove are available in the local API but not yet in the TUI or CLI.
+- **Listening history**: record a listen with `l` or `history record`, read
+  newest first; entries keep their recorded title, artist and time after the
+  track changes or is deleted.
+- **NetEase Cloud Music, QQ Music and Kugou Music** have service adapters and
+  CLI commands for QR sign-in, listing account playlists, reading ordered
+  tracks as JSON and signing out. The OpenTUI import workflow is still pending.
+- **Windows x64 package**: self-contained ZIP verified with a simulated fresh
+  user profile, including keyboard checks of the local library and history.
+
+## Planned for v0.1
+
+Not in the current build; the [product requirements](docs/PRD.md) define them as
+release scope:
+
+- **OpenTUI sign-in and playlist selection** for [all three platforms](docs/PRD.md#v01-platform-coverage).
+  The Transfer view currently shows only the NetEase CLI command. End-to-end
+  release acceptance still requires testing each platform through OpenTUI,
+  from QR sign-in through confirmed import.
+- **Import into the local library**: preview by category and explicit
+  confirmation before any write. Today's platform reads print JSON only.
+- **Playlist file exchange**: export a playlist as a Robin JSON v1 file and
+  import it into another local library, preserving name, order and repetitions
+  ([UC-05](docs/PRD.md#uc-05-sharing)).
 
 ## Development
-
-Requirements: JDK 21, Bun and pnpm. The Gradle Wrapper installs the pinned Gradle version on first use.
 
 ```sh
 # Kotlin service: build and test (use gradlew.bat on Windows)
@@ -17,52 +246,17 @@ pnpm run typecheck
 pnpm test
 ```
 
-GitHub Actions runs the same checks on every pull request; see [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+GitHub Actions runs the same checks on every pull request; see
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
-## Running the CLI
+## Documentation
 
-Build the service archive first; the client starts it for each launch.
-
-```sh
-./gradlew :server:bootJar
-cd cli
-pnpm start                                     # opens the TUI in an interactive terminal
-pnpm start track list                          # explicit commands print JSON to stdout
-pnpm start track add "Midnight Walk" "North Harbor"
-```
-
-The client finds the archive at `server/build/libs/robin-server.jar`, or where `ROBIN_SERVER_JAR` points. It starts the service with a per-launch token passed over the child's stdin, reads the bound port from a `robin-ready <port>` line on the child's stdout, and stops the service on exit by closing that stdin. The library lives in the user's Robin application-data directory; set `ROBIN_LIBRARY_PATH` to keep it elsewhere.
-
-### Listening history
-
-Select a track in the library and press `l` to record a listen. Press `h` to view history and Escape to return to the library. Each entry shows the title, artist, and UTC time captured when it was recorded. The latest entries appear first and stay in history after the track is deleted.
-
-From `cli/`, run `pnpm start history record <track-id>` to record a listen from the command line. Use an ID from `pnpm start track list`.
-
-### NetEase Cloud Music
-
-Run these commands from `cli/` after building the service archive.
-
-```sh
-pnpm start netease playlists
-pnpm start netease tracks 123456
-pnpm start netease logout
-```
-
-Scan the QR code in the terminal with the NetEase Cloud Music app and confirm
-the sign-in on your phone. Use an ID from the playlist list in place of the
-example ID. The CLI prints playlist data as JSON. An incomplete track read
-prints a warning and exits with status 1.
-
-On Windows, Robin protects the saved sign-in with the current user's DPAPI
-key and restores it after restart. Other platforms keep sign-in in the
-running service's memory. `logout` clears Robin's saved sign-in.
-
-## Windows package
-
-`bash scripts/package-windows.sh` builds a self-contained Windows x64
-package (client, service archive and a bundled Java runtime) and verifies
-the zip against a simulated fresh user profile. The target machine needs
-Windows 10 (version 1809 or later) or Windows 11, an x64 CPU with SSE4.2,
-and a terminal. See [packaging](docs/PACKAGING.md) for build requirements,
-the verification coverage and its limits.
+- [Product requirements](docs/PRD.md) — scope, use cases and release definition
+- [Architecture](docs/ARCHITECTURE.md) — client, service and storage design
+- [Local API](docs/API.md) — REST endpoints and error conventions
+- [Terminal guide](docs/TUI.md) — the shared OpenTUI shell
+- [Packaging](docs/PACKAGING.md) — Windows package build and verification
+- [Project layout](docs/PROJECT_LAYOUT.md) — repository structure
+- Platform verification reports: [NetEase](docs/NETEASE_MUSIC_VERIFICATION.md),
+  [QQ Music](docs/QQ_MUSIC_VERIFICATION.md),
+  [Kugou](docs/KUGOU_MUSIC_VERIFICATION.md)
