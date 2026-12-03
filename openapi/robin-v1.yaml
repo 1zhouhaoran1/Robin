@@ -17,6 +17,8 @@ servers:
 security:
   - localBearer: []
 tags:
+  - name: Imports
+    description: Preview proposed changes to the local library
   - name: Tracks
     description: Local music library
   - name: Listening history
@@ -26,6 +28,55 @@ tags:
   - name: Platform sign-in
     description: Local sessions and reusable sign-in for music-platform import
 paths:
+  /imports/preview:
+    post:
+      tags: [Imports]
+      operationId: previewImport
+      summary: Compare ordered provider entries with one local library snapshot
+      description: |
+        Send the exact items already read, including repeated positions. No library
+        or staging records are written. Discard the response to cancel the preview.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [platform, items]
+              properties:
+                platform:
+                  $ref: '#/components/schemas/ProviderPlatform'
+                items:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ProviderPlaylistTrack'
+      responses:
+        '200':
+          description: One proposed action per supplied position, in input order.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries]
+                properties:
+                  entries:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ImportPreviewEntry'
+        '400':
+          $ref: '#/components/responses/InvalidProviderRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /tracks:
     post:
       tags: [Tracks]
@@ -875,6 +926,29 @@ components:
         const: no-store
       example: no-store
   schemas:
+    ImportPreviewEntry:
+      type: object
+      required: [category, reason, localMatch, sourcePosition]
+      properties:
+        category:
+          type: string
+          enum: [new, duplicate, uncertain, invalid]
+        reason:
+          type: string
+        sourcePosition:
+          type: [integer, 'null']
+          minimum: 1
+          description: One-based position of a related entry in the supplied playlist.
+        localMatch:
+          type: [object, 'null']
+          description: Matched library track or a representative candidate for review.
+          required: [id, title, artist, album, durationMs]
+          properties:
+            id: { type: string, format: uuid }
+            title: { type: string }
+            artist: { type: string }
+            album: { type: [string, 'null'] }
+            durationMs: { type: [integer, 'null'] }
     ProviderPlatform:
       type: string
       enum: [netease, qq-music, kugou]

@@ -51,6 +51,8 @@ test("reads an account playlist in order, shows a partial warning, and restores 
   const { api, items } = localPlaylists();
   const playlistId = "source:/music?part#2";
   const calls: [string, string][] = [];
+  const pending = Promise.withResolvers<{ entries: [] }>();
+  let previewSignal: AbortSignal | undefined;
   const first = { id: "north", title: "Northern Window", artists: ["Juniper"], album: null, durationMs: null };
   const second = { ...first, id: "twilight", title: "Twilight" };
   const last = { ...first, id: "rain", title: "Soft Rain" };
@@ -61,6 +63,11 @@ test("reads an account playlist in order, shows a partial warning, and restores 
     clearSavedCredential: async () => { throw new Error("Unexpected clear"); },
   };
   const providerPlaylists: ProviderPlaylistsApi = {
+    preview: async (_, items, signal) => {
+      expect(items.map((item) => item.id)).toEqual(["north", "twilight", "north", "rain"]);
+      previewSignal = signal;
+      return pending.promise;
+    },
     list: async (id) => {
       expect(id).toBe("account");
       return { items: [
@@ -97,6 +104,15 @@ test("reads an account playlist in order, shows a partial warning, and restores 
     expect(complete).not.toContain("Incomplete playlist");
     expect(calls).toEqual([["account", playlistId], ["account", playlistId]]);
     expect(items).toHaveLength(0);
+    setup.mockInput.pressEnter();
+    await setup.waitForFrame((frame) => frame.includes("Comparing with your library"));
+    await setup.mockInput.pressEscape();
+    await Bun.sleep(100); // Allow the terminal's bare-Esc timeout to expire.
+    await setup.waitForFrame((frame) => frame.includes("4. Soft Rain"));
+    expect(previewSignal?.aborted).toBe(true);
+    pending.resolve({ entries: [] });
+    await setup.flush();
+    expect(setup.captureCharFrame()).toContain("Enter Preview");
     await setup.mockInput.pressEscape();
     await Bun.sleep(100); // A bare Esc is delivered after the escape-sequence timeout.
     await setup.waitForFrame((frame) => frame.includes("> Night Train") && frame.includes("2 of 2 playlists"));
@@ -119,6 +135,7 @@ test("leaving Transfer cancels an account read and discards a late result", asyn
     clearSavedCredential: async () => { throw new Error("Unexpected clear"); },
   };
   const providerPlaylists: ProviderPlaylistsApi = {
+    preview: async () => { throw new Error("Unexpected preview"); },
     list: async (id, signal) => {
       if (id === "account-1") {
         firstRead = signal;

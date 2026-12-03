@@ -165,7 +165,7 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api?: Provider
       }
       if (result.status === "authorized") {
         setPage({ kind: "authorized", id: result.id });
-        browser?.open(result.id);
+        browser?.open(result.id, platform);
       }
       else if (result.status === "expired") setPage({ kind: "retry", title: "Code expired", detail: "Retry for a new code." });
       else setPage({

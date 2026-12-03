@@ -2,6 +2,7 @@ package io.github.ling71671.robin.platforms
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonValue
+import jakarta.validation.constraints.NotNull
 import java.time.Instant
 import java.util.UUID
 
@@ -21,7 +22,7 @@ internal data class ProviderPlaylist(val id: String, val name: String, val track
 internal data class ProviderTrack(
     val id: String,
     val title: String,
-    val artists: List<String>,
+    val artists: List<@NotNull String>,
     val album: String?,
     val durationMs: Long?,
 )

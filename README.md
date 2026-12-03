@@ -217,6 +217,9 @@ Implemented and verified in the current build:
   tracks as JSON and signing out. Transfer supports QR sign-in, clearing a saved
   sign-in, choosing an account playlist, and reading its ordered tracks. It
   shows a warning with the retrieved track count when a read is incomplete.
+- **Import preview** in Transfer shows which tracks to add, reuse, review or
+  skip and explains each decision. Browse the source order and press Esc to
+  cancel and return to the same track.
 - **Windows x64 package**: self-contained ZIP verified with a simulated fresh
   user profile, including keyboard checks of the local library and history.
 
@@ -225,8 +228,8 @@ Implemented and verified in the current build:
 Not in the current build; the [product requirements](docs/PRD.md) define them as
 release scope:
 
-- **Import into the local library**: preview by category and explicit
-  confirmation before any write. End-to-end release acceptance covers each
+- **Import into the local library**: confirm and save the accepted changes
+  in one transaction. End-to-end release acceptance covers each
   [platform](docs/PRD.md#v01-platform-coverage) from QR sign-in through confirmed import.
 - **Playlist file exchange**: export a playlist as a Robin JSON v1 file and
   import it into another local library, preserving name, order and repetitions
