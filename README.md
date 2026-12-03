@@ -102,7 +102,7 @@ artist and UTC time:
 
 | View | Keys | What you can do |
 | --- | --- | --- |
-| `1` Playlists | ↑↓, Enter, `n`, `r`, Tab, Esc, `q` | Browse local playlists, open one in saved order, create a playlist |
+| `1` Playlists | ↑↓, Enter, `n`, `e`, `d`, `a`, `y`, `r`, Tab, Esc, `q` | Create, rename, or delete a playlist. Open it to add tracks or remove individual entries. |
 | `2` Library | `a`, `e`, `d`, `f`, `/`, `r`, `l`, `h`, PgUp/PgDn, `q` | Add, edit, delete (`d` then `y` or Esc), favorite, search, page, record a listen, open history |
 | `3` History | `r`, Esc, `q` | Read recorded listens, newest first |
 | `4` Transfer | ↑↓, Enter, PgUp/PgDn, `r`, `c`, Esc, `q` | Sign in by QR code, choose an account playlist, and read tracks in source order |
@@ -206,9 +206,9 @@ Implemented and verified in the current build:
 - **Local library**: add, edit, delete with confirmation, favorite, search and
   paged browsing in the TUI; `track list` and `track add` from the command line;
   full CRUD in the [local API](docs/API.md).
-- **Ordered local playlists**: browse and create in the TUI, open a playlist in
-  saved order with intentional repetitions kept. Rename, delete and ordered
-  entry add/remove are available in the local API but not yet in the TUI or CLI.
+- **Ordered local playlists**: create, rename, and delete playlists in the TUI.
+  Add tracks from your library or remove individual entries. Robin keeps their
+  order and intentional repetitions across restarts.
 - **Listening history**: record a listen with `l` or `history record`, read
   newest first; entries keep their recorded title, artist and time after the
   track changes or is deleted.

@@ -12,7 +12,7 @@ The header names the active destination, the body identifies the collection and 
 
 | View | First task |
 | --- | --- |
-| Playlists | Browse local playlists, open a playlist in saved order, or create one. The empty view opens with focus on the import entry. |
+| Playlists | Manage local playlists and their ordered entries. The empty view opens with focus on the import entry. |
 | Library | Search tracks by title or artist. Favorites appear as marked tracks. Use the track actions to add, edit, delete, favorite, or record a listen. |
 | History | Read manually recorded listens, newest first. Preserve the recorded title, artist, and time when the original track changes or is deleted. |
 | Transfer | Choose a source or an export task. From an open playlist, the export entry should retain that playlist as the subject. |
@@ -21,11 +21,11 @@ Use `1` through `4` to change views outside a text field. Use arrow keys to chan
 
 ### Keys in the current client
 
-Run `robin` without arguments in an interactive terminal to open Playlists. The local key hints describe the task and the shell footer gives the view shortcuts. Help is inline. Use `q` to quit from a workspace list and `robin --help` for explicit commands. The following bindings apply to the shell delivered in [#41](https://github.com/LING71671/Robin/pull/41).
+Run `robin` without arguments in an interactive terminal to open Playlists. The local key hints describe the task and the shell footer gives the view shortcuts. Help is inline. Use `q` to quit from a workspace list and `robin --help` for explicit commands.
 
 | Workspace | Entry, action and return |
 | --- | --- |
-| `1` Playlists | Focus the playlist list. When empty, Enter on **Import a playlist** opens Transfer. Choose **Create a playlist** or press `n`, type a name and press Enter to save or Esc to cancel. A successful save selects the new playlist. In a wide list, moving the cursor previews the entries. Enter focuses them and Tab switches panes. In one pane, Enter opens the entries, Enter again opens the full title and artist, and successive Esc presses return to the entry and then its playlist. `r` reloads. |
+| `1` Playlists | `n` creates a playlist and `e` renames the selected playlist. Enter saves the name. Enter on a playlist opens its entries, and Tab switches panes in the wide layout. Enter on an entry shows its full title and artist. In entries, press `a` to choose a library track and Enter to append it. Use `/` to search and PgUp or PgDn to change pages. Press `d` to delete a selected playlist or remove a selected entry, then `y` to confirm. Esc cancels an action or returns to the previous view. `r` reloads. When there are no local playlists, Enter on **Import a playlist** opens Transfer. |
 | `2` Library | Focus the track list. `/` focuses title/artist search, Enter applies it, and Esc in search clears it. `a` or `e` focuses the title field for adding or editing. Enter advances to artist, then saves. Tab and Shift+Tab cycle through list, search, title and artist. Esc in the editor discards the edits. Digits and shortcut letters belong to the focused input. Esc from the list opens Playlists. |
 | Library actions | `f` toggles the selected track's favorite mark. `l` records one listen for the selected track and reports the result. Both are explicit writes. `d` names the track and warns that deletion removes it from the library and all local playlists. A fresh `y` confirms that target. Esc, a selection change or leaving the list cancels the prompt. Holding `d` cannot confirm. |
 | `3` History | Also entered with `h` from the Library list. Focus the event list. Each row shows the recorded title, artist and time, newest event first. Opening a track or browsing a playlist never records a listen. The empty state points to `l` in Library. In History and Library, PgUp/PgDn change pages and `r` refreshes. Esc from History returns to Library. |
@@ -36,7 +36,7 @@ On a same-page Library refresh, keep the track by ID or use the nearest remainin
 ### Applying the rules to new screens
 
 - Put **All tracks / Favorites** within Library. The current screen marks favorites in the main list. The proposed filter opens on the first matching track, keeps search within that set, and explains how to return to All tracks when it is empty.
-- Put rename and delete on the selected playlist, and add or remove on its entry list. Show the playlist name before saving a rename or confirming deletion. Removing an entry names its position and leaves the library track and other occurrences in place. Browse and create are in the current client. These management actions belong to the playlist feature.
+- Put rename and delete on the selected playlist, and add or remove on its entry list. Show the playlist name before saving a rename or confirming deletion. Removing an entry names its position and leaves the library track and other occurrences in place.
 - In Transfer, focus the source or export task on entry. Show available actions and the reason for any unavailable provider. Keep the focused action in the local help line, including Retry or Back on errors. An open playlist can also enter Export with that playlist selected.
 - When opening a picker, preview or confirmation, retain the invoking control, filter, page, selected ID and first visible row. On Back or resize, restore that context and adjust the scroll only enough to reveal the selected item. If it disappeared, use the next row at that index, then the preceding row, then the empty-state action. For example, backing out of export from entry 3 returns to occurrence 3 even if occurrence 2 names the same track. While a confirmation is pending, Esc cancels and a separate, deliberate action applies the displayed choice.
 
