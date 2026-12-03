@@ -1,36 +1,49 @@
 package io.github.ling71671.robin.platforms.qqmusic
 
-import com.hivemq.client.mqtt.datatypes.MqttQos
-import com.hivemq.client.mqtt.datatypes.MqttUtf8String
-import com.hivemq.client.mqtt.MqttClientSslConfig
-import com.hivemq.client.mqtt.mqtt5.Mqtt5AsyncClient
-import com.hivemq.client.mqtt.mqtt5.Mqtt5Client
-import com.hivemq.client.mqtt.mqtt5.Mqtt5ClientConfig
-import com.hivemq.client.mqtt.mqtt5.auth.Mqtt5EnhancedAuthMechanism
-import com.hivemq.client.mqtt.mqtt5.datatypes.Mqtt5UserProperties
-import com.hivemq.client.mqtt.mqtt5.datatypes.Mqtt5UserProperty
-import com.hivemq.client.mqtt.mqtt5.exceptions.Mqtt5ConnAckException
-import com.hivemq.client.mqtt.mqtt5.message.auth.Mqtt5Auth
-import com.hivemq.client.mqtt.mqtt5.message.auth.Mqtt5AuthBuilder
-import com.hivemq.client.mqtt.mqtt5.message.auth.Mqtt5EnhancedAuthBuilder
-import com.hivemq.client.mqtt.mqtt5.message.connect.Mqtt5Connect
-import com.hivemq.client.mqtt.mqtt5.message.connect.connack.Mqtt5ConnAck
-import com.hivemq.client.mqtt.mqtt5.message.connect.connack.Mqtt5ConnAckReasonCode
-import com.hivemq.client.mqtt.mqtt5.message.disconnect.Mqtt5Disconnect
-import com.hivemq.client.mqtt.mqtt5.message.publish.Mqtt5Publish
-import com.hivemq.client.mqtt.mqtt5.message.subscribe.Mqtt5Subscribe
-import com.hivemq.client.mqtt.mqtt5.message.subscribe.suback.Mqtt5SubAckReasonCode
 import io.github.ling71671.robin.platforms.ProviderUnavailable
-import io.reactivex.FlowableSubscriber
-import io.reactivex.schedulers.Schedulers
+import io.netty.bootstrap.Bootstrap
+import io.netty.buffer.ByteBuf
+import io.netty.buffer.ByteBufUtil
+import io.netty.channel.ChannelFutureListener
+import io.netty.channel.ChannelHandlerContext
+import io.netty.channel.ChannelInitializer
+import io.netty.channel.ChannelOption
+import io.netty.channel.MultiThreadIoEventLoopGroup
+import io.netty.channel.SimpleChannelInboundHandler
+import io.netty.channel.nio.NioIoHandler
+import io.netty.channel.socket.SocketChannel
+import io.netty.channel.socket.nio.NioSocketChannel
+import io.netty.handler.codec.MessageToMessageCodec
+import io.netty.handler.codec.http.DefaultHttpHeaders
+import io.netty.handler.codec.http.HttpClientCodec
+import io.netty.handler.codec.http.HttpObjectAggregator
+import io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame
+import io.netty.handler.codec.http.websocketx.WebSocketClientProtocolConfig
+import io.netty.handler.codec.http.websocketx.WebSocketClientProtocolHandler
+import io.netty.handler.codec.http.websocketx.WebSocketFrameAggregator
+import io.netty.handler.codec.mqtt.MqttConnAckMessage
+import io.netty.handler.codec.mqtt.MqttConnectReturnCode
+import io.netty.handler.codec.mqtt.MqttDecoder
+import io.netty.handler.codec.mqtt.MqttEncoder
+import io.netty.handler.codec.mqtt.MqttMessage
+import io.netty.handler.codec.mqtt.MqttMessageBuilders
+import io.netty.handler.codec.mqtt.MqttMessageType
+import io.netty.handler.codec.mqtt.MqttProperties
+import io.netty.handler.codec.mqtt.MqttPublishMessage
+import io.netty.handler.codec.mqtt.MqttQoS
+import io.netty.handler.codec.mqtt.MqttSubAckMessage
+import io.netty.handler.codec.mqtt.MqttVersion
+import io.netty.handler.ssl.SslContext
+import io.netty.handler.ssl.SslContextBuilder
+import io.netty.handler.timeout.IdleState
+import io.netty.handler.timeout.IdleStateEvent
+import io.netty.handler.timeout.IdleStateHandler
+import java.net.URI
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ThreadLocalRandom
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
-import org.reactivestreams.Subscription
 
 internal fun interface QqMqttTransport {
     fun subscribe(qrId: String, receive: (String?, ByteArray) -> Unit, disconnected: () -> Unit): AutoCloseable
@@ -39,155 +52,181 @@ internal fun interface QqMqttTransport {
 internal class QqMusicMqtt(
     private val host: String = "mu.y.qq.com",
     private val port: Int = 443,
-    private val tls: MqttClientSslConfig = MqttClientSslConfig.builder().build(),
+    private val tls: SslContext = SslContextBuilder.forClient().build(),
 ) : QqMqttTransport {
     override fun subscribe(qrId: String, receive: (String?, ByteArray) -> Unit, disconnected: () -> Unit): AutoCloseable {
-        val topic = "management.qrcode_login/$qrId"
+        val loop = MultiThreadIoEventLoopGroup(1, NioIoHandler.newFactory())
         val clientId = "${System.currentTimeMillis()}${ThreadLocalRandom.current().nextInt(1000, 10_000)}"
         var path = HANDSHAKE
-        repeat(4) { attempt ->
-            val listening = AtomicBoolean()
-            val publishes = AtomicReference<Subscription>()
-            val client = Mqtt5Client.builder()
-                .identifier(clientId).transportConfig().serverHost(host).serverPort(port)
-                .socketConnectTimeout(5, SECONDS).mqttConnectTimeout(5, SECONDS).sslConfig(tls)
-                .webSocketConfig().serverPath(path).subprotocol("mqtt").handshakeTimeout(5, SECONDS)
-                .httpHeaders(HEADERS).applyWebSocketConfig().applyTransportConfig()
-                // Deliver PUBLISH on the MQTT event loop before later disconnect notifications.
-                .executorConfig().applicationScheduler(Schedulers.trampoline()).applyExecutorConfig()
-                .addDisconnectedListener {
-                    try {
-                        if (listening.getAndSet(false)) disconnected()
-                    } finally {
-                        publishes.getAndSet(null)?.cancel()
-                    }
-                }
-                .buildAsync()
-            val close = AutoCloseable {
-                val shouldDisconnect = listening.getAndSet(false)
-                publishes.getAndSet(null)?.cancel()
-                if (shouldDisconnect) disconnect(client)
-            }
-            val connect = client.connectWith().keepAlive(45).cleanStart(true).noSessionExpiry()
-                .enhancedAuth(AppAuthMethod)
-                .userProperties(properties(
-                    "tmeAppID" to "qqmusic", "business" to "management", "hashTag" to qrId,
-                    "clientTag" to "management.user", "userID" to qrId,
-                )).send()
-            try {
-                connect.get(25, SECONDS)
-            } catch (error: ExecutionException) {
-                val ack = (error.cause as? Mqtt5ConnAckException)?.mqttMessage ?: throw ProviderUnavailable()
-                val redirected = redirectPath(ack)
-                if (redirected == null || attempt == 3) throw ProviderUnavailable()
-                path = redirected
-                return@repeat
-            } catch (_: TimeoutException) {
-                connect.whenComplete { _, error -> if (error == null) client.disconnect() }
-                throw ProviderUnavailable()
-            } catch (_: InterruptedException) {
-                connect.whenComplete { _, error -> if (error == null) client.disconnect() }
-                Thread.currentThread().interrupt()
-                throw ProviderUnavailable()
-            }
-
-            listening.set(true)
-            var subscribed = false
-            try {
-                val subscription = Mqtt5Subscribe.builder().topicFilter(topic).qos(MqttQos.AT_MOST_ONCE)
-                    .userProperties(properties("authorization" to "tmelogin", "pubsub" to "unicast")).build()
-                val ack = client.toRx().subscribePublishes(subscription).subscribeSingleFuture(
-                    object : FlowableSubscriber<Mqtt5Publish> {
-                        override fun onSubscribe(stream: Subscription) {
-                            publishes.set(stream)
-                            stream.request(Long.MAX_VALUE)
+        var subscribed = false
+        try {
+            repeat(4) {
+                val session = LoginSubscription(qrId, clientId, receive, disconnected)
+                val upgrade = WebSocketClientProtocolConfig.newBuilder()
+                    .webSocketUri(URI("wss", null, host, port, path, null, null))
+                    .subprotocol("mqtt").customHeaders(HEADERS).handshakeTimeoutMillis(5000)
+                    .maxFramePayloadLength(MAX_PACKET).build()
+                val channel = Bootstrap().group(loop).channel(NioSocketChannel::class.java)
+                    .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 5000)
+                    .handler(object : ChannelInitializer<SocketChannel>() {
+                        override fun initChannel(socket: SocketChannel) {
+                            val ssl = tls.newHandler(socket.alloc(), host, port)
+                            val engine = ssl.engine()
+                            engine.sslParameters = engine.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+                            socket.pipeline().addLast(
+                                ssl, HttpClientCodec(), HttpObjectAggregator(8192),
+                                WebSocketClientProtocolHandler(upgrade), WebSocketFrameAggregator(MAX_PACKET),
+                                MqttFrames(), MqttDecoder(MAX_PACKET), MqttEncoder.INSTANCE, session,
+                            )
                         }
-
-                        override fun onNext(message: Mqtt5Publish) {
-                            if (message.topic.toString() == topic) {
-                                val type = message.userProperties.asList().lastOrNull { it.name.toString() == "type" }
-                                receive(type?.value?.toString(), message.payloadAsBytes)
+                    }).connect(host, port).addListener(ChannelFutureListener.CLOSE_ON_FAILURE).channel()
+                try {
+                    val redirect = session.ready.get(20, SECONDS)
+                    if (redirect == null) {
+                        channel.closeFuture().addListener { loop.shutdownGracefully(0, 2, SECONDS) }
+                        subscribed = true
+                        return AutoCloseable {
+                            if (channel.isActive) {
+                                channel.writeAndFlush(MqttMessage.DISCONNECT).addListener(ChannelFutureListener.CLOSE)
                             }
                         }
-
-                        override fun onError(error: Throwable) {
-                            if (listening.get()) disconnected()
-                        }
-
-                        override fun onComplete() = Unit
                     }
-                ).get(6, SECONDS)
-                if (ack.reasonCodes.singleOrNull() != Mqtt5SubAckReasonCode.GRANTED_QOS_0) {
-                    throw ProviderUnavailable()
+                    path = "$HANDSHAKE/$redirect"
+                } finally {
+                    if (!subscribed) channel.close()
                 }
-                subscribed = true
-                return close
-            } catch (_: ExecutionException) {
-                throw ProviderUnavailable()
-            } catch (_: TimeoutException) {
-                throw ProviderUnavailable()
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw ProviderUnavailable()
-            } finally {
-                if (!subscribed) close.close()
             }
-        }
-        throw ProviderUnavailable()
-    }
-
-    private fun disconnect(client: Mqtt5AsyncClient) {
-        try {
-            client.disconnect().get(2, SECONDS)
+            throw ProviderUnavailable()
         } catch (_: ExecutionException) {
-            // The network may already be closed.
+            throw ProviderUnavailable()
         } catch (_: TimeoutException) {
-            // The asynchronous disconnect continues independently.
+            throw ProviderUnavailable()
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
+            throw ProviderUnavailable()
+        } finally {
+            if (!subscribed) loop.shutdownGracefully(0, 2, SECONDS)
         }
     }
 
-    private fun redirectPath(ack: Mqtt5ConnAck): String? {
-        if (ack.reasonCode != Mqtt5ConnAckReasonCode.USE_ANOTHER_SERVER &&
-            ack.reasonCode != Mqtt5ConnAckReasonCode.SERVER_MOVED) return null
-        val node = ack.serverReference.orElse(null)?.toString() ?: return null
-        // QQ carries its node address as a path segment on the original TLS host.
-        if (!Regex("[A-Za-z0-9.\\-]+:[0-9]{1,5}").matches(node)) return null
-        return "$HANDSHAKE/$node"
+    private class MqttFrames : MessageToMessageCodec<BinaryWebSocketFrame, ByteBuf>() {
+        override fun decode(ctx: ChannelHandlerContext, frame: BinaryWebSocketFrame, out: MutableList<Any>) {
+            out.add(frame.content().retain())
+        }
+
+        override fun encode(ctx: ChannelHandlerContext, bytes: ByteBuf, out: MutableList<Any>) {
+            out.add(BinaryWebSocketFrame(bytes.retain()))
+        }
     }
 
-    private fun properties(vararg entries: Pair<String, String>) =
-        Mqtt5UserProperties.of(entries.map { (name, value) -> Mqtt5UserProperty.of(name, value) })
+    private class LoginSubscription(
+        private val qrId: String,
+        private val clientId: String,
+        private val receive: (String?, ByteArray) -> Unit,
+        private val disconnected: () -> Unit,
+    ) : SimpleChannelInboundHandler<MqttMessage>() {
+        // A node address requests a retry on the same TLS host. Null means SUBACK granted the subscription.
+        val ready = CompletableFuture<String?>()
+        private val topic = "management.qrcode_login/$qrId"
+        private var sentSubscribe = false
+        private var listening = false
+
+        override fun userEventTriggered(ctx: ChannelHandlerContext, event: Any) {
+            if (event == WebSocketClientProtocolHandler.ClientHandshakeStateEvent.HANDSHAKE_COMPLETE) {
+                val properties = userProperties("tmeAppID" to "qqmusic", "business" to "management",
+                    "hashTag" to qrId, "clientTag" to "management.user", "userID" to qrId)
+                properties.add(MqttProperties.StringProperty(MqttProperties.AUTHENTICATION_METHOD, "pass"))
+                send(ctx, MqttMessageBuilders.connect().protocolVersion(MqttVersion.MQTT_5).clientId(clientId)
+                    .cleanSession(true).keepAlive(KEEP_ALIVE).properties(properties).build())
+            } else if (event is IdleStateEvent) {
+                if (event.state() == IdleState.WRITER_IDLE) send(ctx, MqttMessage.PINGREQ) else ctx.close()
+            } else super.userEventTriggered(ctx, event)
+        }
+
+        override fun channelRead0(ctx: ChannelHandlerContext, msg: MqttMessage) {
+            if (!msg.decoderResult().isSuccess) {
+                ctx.close()
+                return
+            }
+            when (msg) {
+                is MqttConnAckMessage -> onConnect(ctx, msg)
+                is MqttSubAckMessage -> {
+                    if (!sentSubscribe || listening || msg.variableHeader().messageId() != 1 ||
+                        msg.payload().reasonCodes() != listOf(0)) {
+                        ctx.close()
+                    } else {
+                        listening = true
+                        ready.complete(null)
+                    }
+                }
+                is MqttPublishMessage -> {
+                    if (sentSubscribe && msg.variableHeader().topicName() == topic &&
+                        msg.fixedHeader().qosLevel() == MqttQoS.AT_MOST_ONCE) {
+                        val type = msg.variableHeader().properties().getProperties(MqttProperties.USER_PROPERTY)
+                            .filterIsInstance<MqttProperties.UserProperty>().lastOrNull { it.value().key == "type" }
+                        receive(type?.value()?.value, ByteBufUtil.getBytes(msg.payload()))
+                    }
+                }
+                else -> if (msg.fixedHeader().messageType() != MqttMessageType.PINGRESP) ctx.close()
+            }
+        }
+
+        private fun onConnect(ctx: ChannelHandlerContext, ack: MqttConnAckMessage) {
+            val header = ack.variableHeader()
+            val props = header.properties()
+            val code = header.connectReturnCode()
+            if (sentSubscribe || ready.isDone) {
+                ctx.close()
+                return
+            }
+            if (code == MqttConnectReturnCode.CONNECTION_REFUSED_SERVER_MOVED ||
+                code == MqttConnectReturnCode.CONNECTION_REFUSED_USE_ANOTHER_SERVER) {
+                val node = props.getProperty(MqttProperties.SERVER_REFERENCE)?.value() as? String
+                if (node != null && NODE.matches(node)) ready.complete(node)
+                ctx.close()
+                return
+            }
+            // QQ requires "pass" in CONNECT and can omit its echo in a successful CONNACK.
+            val method = props.getProperty(MqttProperties.AUTHENTICATION_METHOD)?.value()
+            if (code != MqttConnectReturnCode.CONNECTION_ACCEPTED || header.isSessionPresent ||
+                (method != null && method != "pass") || props.getProperty(MqttProperties.AUTHENTICATION_DATA) != null) {
+                ctx.close()
+                return
+            }
+            val keepAlive = props.getProperty(MqttProperties.SERVER_KEEP_ALIVE)?.value() as? Int ?: KEEP_ALIVE
+            if (keepAlive > 0) ctx.pipeline().addBefore(ctx.name(), "keepAlive", IdleStateHandler(keepAlive * 2, keepAlive, 0))
+            sentSubscribe = true
+            send(ctx, MqttMessageBuilders.subscribe().messageId(1).addSubscription(MqttQoS.AT_MOST_ONCE, topic)
+                .properties(userProperties("authorization" to "tmelogin", "pubsub" to "unicast")).build())
+        }
+
+        private fun send(ctx: ChannelHandlerContext, msg: MqttMessage) {
+            ctx.writeAndFlush(msg).addListener(ChannelFutureListener.CLOSE_ON_FAILURE)
+        }
+
+        override fun channelInactive(ctx: ChannelHandlerContext) {
+            ready.completeExceptionally(ProviderUnavailable())
+            if (listening) disconnected()
+        }
+
+        override fun exceptionCaught(ctx: ChannelHandlerContext, cause: Throwable) {
+            ctx.close()
+        }
+    }
 
     private companion object {
         const val HANDSHAKE = "/ws/handshake"
-        val HEADERS = mapOf(
-            "Origin" to "https://y.qq.com", "Referer" to "https://y.qq.com/",
-            "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
-        )
+        const val KEEP_ALIVE = 45
+        const val MAX_PACKET = 65_536
+        val NODE = Regex("[A-Za-z0-9.\\-]+:[0-9]{1,5}")
+        val HEADERS = DefaultHttpHeaders().apply {
+            set("Origin", "https://y.qq.com")
+            set("Referer", "https://y.qq.com/")
+            set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36")
+        }
+
+        fun userProperties(vararg pairs: Pair<String, String>) = MqttProperties().apply {
+            for ((key, value) in pairs) add(MqttProperties.UserProperty(key, value))
+        }
     }
-}
-
-/** QQ identifies the APP QR handshake with a method and sends the outcome in PUBLISH messages. */
-private object AppAuthMethod : Mqtt5EnhancedAuthMechanism {
-    override fun getMethod(): MqttUtf8String = MqttUtf8String.of("pass")
-    override fun getTimeout() = 5
-    override fun onAuth(config: Mqtt5ClientConfig, connect: Mqtt5Connect, auth: Mqtt5EnhancedAuthBuilder) =
-        CompletableFuture.completedFuture<Void>(null)
-
-    override fun onContinue(config: Mqtt5ClientConfig, auth: Mqtt5Auth, reply: Mqtt5AuthBuilder) =
-        CompletableFuture.completedFuture(false)
-
-    override fun onAuthSuccess(config: Mqtt5ClientConfig, ack: Mqtt5ConnAck) =
-        CompletableFuture.completedFuture(true)
-
-    override fun onReAuth(config: Mqtt5ClientConfig, auth: Mqtt5AuthBuilder) =
-        CompletableFuture.failedFuture<Void>(ProviderUnavailable())
-
-    override fun onReAuthSuccess(config: Mqtt5ClientConfig, auth: Mqtt5Auth) = CompletableFuture.completedFuture(false)
-    override fun onAuthRejected(config: Mqtt5ClientConfig, ack: Mqtt5ConnAck) = Unit
-    override fun onReAuthRejected(config: Mqtt5ClientConfig, disconnect: Mqtt5Disconnect) = Unit
-    override fun onAuthError(config: Mqtt5ClientConfig, error: Throwable) = Unit
-    override fun onReAuthError(config: Mqtt5ClientConfig, error: Throwable) = Unit
 }

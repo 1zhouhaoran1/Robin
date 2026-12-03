@@ -1,7 +1,7 @@
 package io.github.ling71671.robin.platforms.qqmusic
 
-import com.hivemq.client.mqtt.MqttClientSslConfig
 import io.github.ling71671.robin.platforms.ProviderAuthorization
+import io.github.ling71671.robin.platforms.ProviderUnavailable
 import io.netty.bootstrap.ServerBootstrap
 import io.netty.buffer.Unpooled
 import io.netty.channel.Channel
@@ -33,6 +33,7 @@ import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.TrustManagerFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
@@ -105,8 +106,32 @@ class QqMusicMqttTest {
         }
     }
 
+    @Test
+    fun refusedConnectionWithoutAuthMethodDoesNotSubscribe() {
+        LocalWssBroker(temporary, connAckCode = 0x87).use { broker ->
+            assertFailsWith<ProviderUnavailable> {
+                broker.transport.subscribe(QR_ID, { _, _ -> error("Unexpected publication") }, {}).close()
+            }
+            assertTrue(broker.noSubscription())
+        }
+    }
+
+    @Test
+    fun rejectsAnUnexpectedAuthMethodInSuccessfulConnAck() {
+        LocalWssBroker(temporary, authMethod = "other").use { broker ->
+            assertFailsWith<ProviderUnavailable> {
+                broker.transport.subscribe(QR_ID, { _, _ -> error("Unexpected publication") }, {}).close()
+            }
+            assertTrue(broker.noSubscription())
+        }
+    }
+
     /** A loopback broker limited to the MQTT packets the APP QR subscription uses. */
-    private class LocalWssBroker(temporary: Path) : AutoCloseable {
+    private class LocalWssBroker(
+        temporary: Path,
+        private val connAckCode: Int = 0,
+        private val authMethod: String? = null,
+    ) : AutoCloseable {
         private val keyStore = testCertificate(temporary)
         private val keyManager = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
             init(keyStore, TEST_PASSWORD.toCharArray())
@@ -137,10 +162,12 @@ class QqMusicMqttTest {
         val transport = QqMusicMqtt(
             host = "127.0.0.1",
             port = (listener.localAddress() as InetSocketAddress).port,
-            tls = MqttClientSslConfig.builder().trustManagerFactory(trustManager).build(),
+            tls = SslContextBuilder.forClient().trustManager(trustManager).build(),
         )
 
         fun awaitSubscription(): Channel = assertNotNull(subscribed.poll(5, SECONDS), "MQTT SUBSCRIBE not received")
+
+        fun noSubscription() = subscribed.isEmpty()
 
         private fun packetHandler() = object : SimpleChannelInboundHandler<BinaryWebSocketFrame>() {
             override fun channelRead0(ctx: ChannelHandlerContext, frame: BinaryWebSocketFrame) {
@@ -152,9 +179,13 @@ class QqMusicMqttTest {
                 when (type) {
                     1 -> {
                         val connect = data.toString(Charsets.UTF_8)
-                        check(connect.contains("pass") && connect.contains("tmeAppID"))
+                        check(connect.contains("\u0015\u0000\u0004pass") && connect.contains("tmeAppID") && connect.contains(QR_ID))
+                        // QQ's real CONNACK has no Authentication Method property.
+                        val properties = encoded {
+                            authMethod?.let { writeByte(0x15); mqttString(it) }
+                        }
                         ctx.writeAndFlush(BinaryWebSocketFrame(Unpooled.wrappedBuffer(
-                            packet(0x20, byteArrayOf(0, 0, 7, 0x15, 0, 4, 0x70, 0x61, 0x73, 0x73)),
+                            packet(0x20, byteArrayOf(0, connAckCode.toByte(), properties.size.toByte()) + properties),
                         )))
                     }
                     8 -> {
