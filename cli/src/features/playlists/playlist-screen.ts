@@ -2,15 +2,25 @@ import {
   BoxRenderable, InputRenderable, InputRenderableEvents, RenderableEvents, SelectRenderable,
   SelectRenderableEvents, TextRenderable, type CliRenderer, type KeyEvent,
 } from "@opentui/core";
+import { LocalApiProblem } from "../../api/client";
 import type { Playlist, PlaylistEntry, PlaylistsApi } from "../../api/playlists";
+import type { Track, TracksApi } from "../../api/tracks";
 import { fitCells } from "../../tui/cells";
 import { canShowRobin, robinBirdWidth } from "../../tui/components/robin-bird";
 import { inputTheme, palette, selectTheme } from "../../tui/theme";
 import { describeError } from "../library/library-state";
+import { createPlaylistTrackPicker } from "./playlist-track-picker";
+
+type Action =
+  | { kind: "name"; playlist?: Playlist }
+  | { kind: "add"; playlist: Playlist }
+  | { kind: "delete"; playlist: Playlist }
+  | { kind: "remove"; playlist: Playlist; entry: PlaylistEntry; position: number };
 
 export function createPlaylistScreen(
   renderer: CliRenderer,
   api: PlaylistsApi,
+  tracksApi: TracksApi,
   options: {
     readonly goToTransfer: () => void;
     readonly onQuit: () => void;
@@ -39,13 +49,17 @@ export function createPlaylistScreen(
   const fullTitle = new TextRenderable(renderer, { fg: palette.ink, wrapMode: "char" });
   const form = new BoxRenderable(renderer, { flexDirection: "column", marginTop: 1, marginBottom: 1 });
   const name = new InputRenderable(renderer, { ...inputTheme, id: "playlist-name", placeholder: "Playlist name", maxLength: 200 });
-  form.add(new TextRenderable(renderer, { content: "New playlist", fg: palette.ink }));
+  const formTitle = new TextRenderable(renderer, { fg: palette.ink, wrapMode: "word" });
+  const confirmation = new TextRenderable(renderer, { fg: palette.ink, wrapMode: "word", marginTop: 1, marginBottom: 1 });
+  const picker = createPlaylistTrackPicker(renderer, tracksApi, (track) => void append(track));
+  form.add(formTitle);
   form.add(name);
   const status = new TextRenderable(renderer, { fg: palette.muted });
   const help = new TextRenderable(renderer, { content: "", fg: palette.muted, wrapMode: "char" });
   sidebar.add(heading);
   sidebar.add(playlistNote);
   sidebar.add(form);
+  sidebar.add(confirmation);
   sidebar.add(playlists);
   details.add(detailHeading);
   details.add(columnHeadings);
@@ -54,6 +68,7 @@ export function createPlaylistScreen(
   body.add(sidebar);
   body.add(details);
   root.add(body);
+  root.add(picker.root);
   root.add(status);
   root.add(help);
 
@@ -70,9 +85,10 @@ export function createPlaylistScreen(
   let wide = renderer.width >= 100;
   let showingEntries = false;
   let viewingTitle = false;
-  let creating = false;
+  let action: Action | undefined;
   let submitting = false;
   let created = false;
+  let notice = "";
   let confirmationSpace = false;
   let updatingLists = false;
 
@@ -80,19 +96,27 @@ export function createPlaylistScreen(
     return (playlists.getSelectedOption()?.value || undefined) as Playlist | undefined;
   }
 
+  function selectedEntry(): PlaylistEntry | undefined {
+    return (tracks.getSelectedOption()?.value || undefined) as PlaylistEntry | undefined;
+  }
+
   function bodyWidth() {
     const hasRoom = canShowRobin(renderer.width, renderer.height);
-    const hasBird = confirmationSpace || catalog?.length === 0 || (catalog === undefined && loading);
+    const hasBird = action?.kind !== "add" && (confirmationSpace || catalog?.length === 0 || (catalog === undefined && loading));
     return Math.max(1, renderer.width - 2 - (hasRoom && hasBird ? robinBirdWidth : 0));
   }
 
   function update() {
     if (root.isDestroyed || renderer.isDestroyed) return;
     const playlist = selectedPlaylist();
-    const showDetails = !creating && !confirmationSpace && playlist !== undefined && (wide || showingEntries);
+    const naming = action?.kind === "name";
+    const confirming = action?.kind === "delete" || action?.kind === "remove";
+    const adding = action?.kind === "add";
+    const showDetails = action === undefined && !confirmationSpace && playlist !== undefined && (wide || showingEntries);
     sidebar.visible = wide || !showDetails;
     const empty = catalog?.length === 0;
     body.width = bodyWidth();
+    body.visible = !adding;
     status.width = bodyWidth();
     sidebar.width = showDetails && wide ? "27%" : "100%";
     const playlistMessage = created ? "Playlist created."
@@ -100,10 +124,20 @@ export function createPlaylistScreen(
       : empty ? "No local playlists yet." : "";
     playlistNote.content = playlistMessage;
     playlistNote.fg = created ? palette.positive : palette.muted;
-    playlistNote.visible = !creating && playlistMessage !== "";
-    playlists.visible = !(empty && creating);
+    playlistNote.visible = action === undefined && playlistMessage !== "";
+    playlists.visible = !confirming && !(empty && naming);
     details.visible = showDetails;
-    form.visible = creating;
+    form.visible = naming;
+    if (action?.kind === "name") {
+      formTitle.content = action.playlist ? "Rename " + action.playlist.name : "New playlist";
+    }
+    confirmation.visible = confirming;
+    if (action?.kind === "delete") {
+      confirmation.content = "Delete playlist “" + action.playlist.name + "”? Saved tracks stay in the library.";
+    } else if (action?.kind === "remove") {
+      confirmation.content = "Remove entry " + action.position + " (“" + action.entry.track.title + "”) from “"
+        + action.playlist.name + "”? Other occurrences and the library track stay.";
+    }
     fullTitle.visible = viewingTitle;
     tracks.visible = !viewingTitle;
     columnHeadings.visible = wide && !viewingTitle && savedEntries.length > 0;
@@ -112,19 +146,24 @@ export function createPlaylistScreen(
       Math.max(1, wide ? Math.floor(bodyWidth() * 0.73) - 3 : bodyWidth() - 1),
     );
     const problem = loadedError || (showDetails ? entryError : "");
-    status.fg = problem ? palette.problem : palette.muted;
+    status.fg = problem ? palette.problem : notice ? palette.positive : palette.muted;
     status.content = problem || (!playlistMessage && loading ? "Loading playlists..."
       : details.visible && entryLoading ? "Loading tracks..."
-      : details.visible && savedEntries.length === 0 ? "No tracks in this playlist." : "");
-    help.content = creating ? "Enter Save   Esc Cancel"
+      : submitting ? "Saving…" : notice || (details.visible && savedEntries.length === 0 ? "No tracks in this playlist." : ""));
+    const inEntries = renderer.currentFocusedRenderable === tracks;
+    help.content = submitting ? "Saving…"
+      : naming ? "Enter Save   Esc Cancel"
+      : confirming ? "y Confirm   Esc Cancel"
+      : adding ? "/ Search   ↑↓ Choose   PgUp/PgDn Page   Enter Add   Esc Cancel"
       : viewingTitle ? "Esc Back"
-      : wide && details.visible ? "↑↓ Move   Enter Open   Tab Switch pane   Esc Back   n New   r Refresh   q Quit"
-      : details.visible ? "↑↓ Move   Enter Details   Esc Back   r Refresh   q Quit"
-      : "↑↓ Move   Enter Open   n New   r Refresh   q Quit";
+      : details.visible && inEntries ? "↑↓ Move   Enter Details   a Add   d Remove   Esc Back   r Refresh"
+        + (wide ? "   Tab Switch pane" : "")
+      : "↑↓ Move   Enter Open   n New" + (playlist ? "   e Rename   d Delete" : "") + "   r Refresh   q Quit"
+        + (wide && details.visible ? "   Tab Switch pane" : "");
     options.onState();
   }
 
-  function setRows(selectedId?: string) {
+  function setRows(selectedId?: string, entryId = selectedEntry()?.id) {
     updatingLists = true;
     const old = playlists.getSelectedIndex();
     const sidebarWidth = details.visible && wide ? Math.floor(bodyWidth() * 0.27) - 4 : bodyWidth() - 4;
@@ -139,7 +178,7 @@ export function createPlaylistScreen(
     ];
     const index = catalog?.findIndex((playlist) => playlist.id === selectedId) ?? -1;
     playlists.setSelectedIndex(index >= 0 ? index : Math.max(0, Math.min(old, playlists.options.length - 1)));
-    const previous = tracks.getSelectedOption()?.value as PlaylistEntry | undefined;
+    const previousIndex = tracks.getSelectedIndex();
     const trackWidth = Math.max(1, wide ? Math.floor(bodyWidth() * 0.73) - 7 : bodyWidth() - 4);
     const positionWidth = String(Math.max(1, savedEntries.length)).length + 2;
     const artistWidth = wide ? Math.min(24, Math.floor(trackWidth * 0.30)) : 0;
@@ -157,12 +196,12 @@ export function createPlaylistScreen(
       description: "",
       value: entry,
     }));
-    const trackIndex = savedEntries.findIndex((entry) => entry.id === previous?.id);
-    tracks.setSelectedIndex(Math.max(0, trackIndex));
+    const trackIndex = savedEntries.findIndex((entry) => entry.id === entryId);
+    tracks.setSelectedIndex(trackIndex >= 0 ? trackIndex : Math.max(0, Math.min(previousIndex, savedEntries.length - 1)));
     updatingLists = false;
   }
 
-  async function loadTracks(playlist: Playlist) {
+  async function loadTracks(playlist: Playlist, entryId?: string) {
     clearTimeout(previewTimer);
     entryRequest?.abort();
     const request = entryRequest = new AbortController();
@@ -183,7 +222,7 @@ export function createPlaylistScreen(
       if (!request.signal.aborted && !root.isDestroyed) {
         entryLoading = false;
         update();
-        setRows(playlist.id);
+        setRows(playlist.id, entryId);
       }
     }
   }
@@ -236,54 +275,135 @@ export function createPlaylistScreen(
     }
   }
 
-  function create() {
-    creating = true;
+  function editName(playlist?: Playlist) {
+    action = { kind: "name", playlist };
     created = false;
+    notice = "";
     loadedError = "";
-    name.value = "";
+    name.value = playlist?.name ?? "";
     update();
     name.focus();
+    if (playlist) name.selectAll();
   }
 
   name.on(InputRenderableEvents.ENTER, async () => {
+    if (action?.kind !== "name" || submitting) return;
+    const target = action.playlist;
     const value = name.value.trim();
-    if (submitting) return;
     if (!value) {
       loadedError = "Enter a name for the playlist.";
       update();
       return;
     }
-    submitting = true;
-    try {
-      const playlist = await api.create(value);
+    await save(async () => {
+      const playlist = target ? await api.rename(target.id, value) : await api.create(value);
       if (root.isDestroyed) return;
-      creating = false;
-      created = true;
-      showingEntries = false;
-      viewingTitle = false;
-      clearTimeout(previewTimer);
-      entryRequest?.abort();
-      entryLoading = false;
-      entryError = "";
-      savedEntries = [];
-      previewId = playlist.id;
-      catalog = [...(catalog ?? []).filter((item) => item.id !== playlist.id), playlist];
-      setRows(playlist.id);
-      update();
-      setRows(playlist.id);
-      if (root.visible) {
-        playlists.focus();
-        options.onCreated();
+      created = !target;
+      if (target) {
+        notice = "Playlist renamed.";
+        catalog = (catalog ?? []).map((item) => item.id === playlist.id ? playlist : item);
+      } else {
+        savedEntries = [];
+        previewId = playlist.id;
+        catalog = [...(catalog ?? []).filter((item) => item.id !== playlist.id), playlist];
       }
+      setRows(playlist.id);
+      dismissAction("playlists");
+      setRows(playlist.id);
+      if (created && root.visible) options.onCreated();
       await refresh(playlist.id);
+    }, target === undefined ? async () => {
+      dismissAction("playlists");
+      await refresh();
+    } : undefined);
+  });
+
+  function stopReads() {
+    collectionRequest?.abort();
+    entryRequest?.abort();
+    clearTimeout(previewTimer);
+    loading = false;
+    entryLoading = false;
+  }
+
+  async function save(write: () => Promise<void>, recoverUnconfirmed?: () => Promise<void>) {
+    if (submitting) return;
+    stopReads();
+    submitting = true;
+    loadedError = "";
+    update();
+    try {
+      await write();
     } catch (error) {
       if (root.isDestroyed) return;
-      loadedError = describeError(error);
-      update();
+      if (recoverUnconfirmed && (!(error instanceof LocalApiProblem) || error.status >= 500)) {
+        await recoverUnconfirmed();
+        loadedError = "Could not confirm the save. Check the list before retrying.";
+      } else loadedError = describeError(error);
     } finally {
       submitting = false;
+      update();
     }
-  });
+  }
+
+  function dismissAction(destination: "playlists" | "entries") {
+    picker.hide();
+    action = undefined;
+    viewingTitle = false;
+    showingEntries = destination === "entries";
+    update();
+    if (root.visible) (showingEntries ? tracks : playlists).focus();
+  }
+
+  function startAction(next: Action) {
+    created = false;
+    notice = "";
+    loadedError = "";
+    action = next;
+    if (next.kind === "add") picker.open(next.playlist.name, bodyWidth());
+    else renderer.currentFocusedRenderable?.blur();
+    update();
+  }
+
+  async function append(track: Track) {
+    if (action?.kind !== "add") return;
+    const { playlist } = action;
+    await save(async () => {
+      const entry = await api.append(playlist.id, track.id);
+      if (root.isDestroyed) return;
+      notice = "Track added to the playlist.";
+      dismissAction("entries");
+      await loadTracks(playlist, entry.id);
+    }, async () => {
+      dismissAction("entries");
+      await loadTracks(playlist);
+    });
+  }
+
+  function confirmEdit() {
+    const edit = action;
+    if (edit?.kind === "remove") {
+      void save(async () => {
+        await api.remove(edit.playlist.id, edit.entry.id);
+        if (root.isDestroyed) return;
+        notice = "Playlist entry removed.";
+        dismissAction("entries");
+        await loadTracks(edit.playlist);
+      });
+    } else if (edit?.kind === "delete") {
+      void save(async () => {
+        await api.delete(edit.playlist.id);
+        if (root.isDestroyed) return;
+        notice = "Playlist deleted.";
+        catalog = catalog?.filter((playlist) => playlist.id !== edit.playlist.id);
+        savedEntries = [];
+        previewId = undefined;
+        setRows();
+        dismissAction("playlists");
+        await refresh();
+      });
+    }
+  }
 
   for (const list of [playlists, tracks]) {
     list.selectedBackgroundColor = palette.paper;
@@ -291,6 +411,7 @@ export function createPlaylistScreen(
     list.on(RenderableEvents.FOCUSED, () => {
       list.selectedBackgroundColor = palette.selection;
       list.selectedTextColor = palette.accent;
+      update();
     });
     list.on(RenderableEvents.BLURRED, () => {
       list.selectedBackgroundColor = palette.paper;
@@ -300,6 +421,7 @@ export function createPlaylistScreen(
 
   playlists.on(SelectRenderableEvents.SELECTION_CHANGED, () => {
     if (updatingLists) return;
+    notice = "";
     if (created) {
       created = false;
       update();
@@ -307,20 +429,23 @@ export function createPlaylistScreen(
     preview();
   });
   playlists.on(SelectRenderableEvents.ITEM_SELECTED, () => {
+    if (action || submitting) return;
     if (catalog?.length === 0) {
       if (playlists.getSelectedIndex() === 0) options.goToTransfer();
-      else create();
+      else editName();
       return;
     }
     if (selectedPlaylist() === undefined) return;
     created = false;
+    notice = "";
     showingEntries = true;
     update();
     if (previewId !== selectedPlaylist()?.id || entryError !== "") preview(true);
     tracks.focus();
   });
   tracks.on(SelectRenderableEvents.ITEM_SELECTED, () => {
-    const entry = tracks.getSelectedOption()?.value as PlaylistEntry | undefined;
+    if (action || submitting) return;
+    const entry = selectedEntry();
     if (entry === undefined) return;
     fullTitle.content = `${entry.track.title.replace(/[\r\n]/g, " ")}\n${entry.track.artist.replace(/[\r\n]/g, " ")}`;
     viewingTitle = true;
@@ -328,13 +453,15 @@ export function createPlaylistScreen(
   });
 
   function back() {
-    if (creating && submitting) return;
+    if (submitting) return;
+    if (action) {
+      loadedError = "";
+      dismissAction(action.kind === "remove" || action.kind === "add" ? "entries" : "playlists");
+      return;
+    }
     const returningToTracks = viewingTitle;
     viewingTitle = false;
-    if (!returningToTracks) {
-      creating = false;
-      showingEntries = false;
-    }
+    if (!returningToTracks) showingEntries = false;
     update();
     if (returningToTracks) tracks.focus();
     else playlists.focus();
@@ -342,16 +469,39 @@ export function createPlaylistScreen(
 
   function onKeypress(key: KeyEvent) {
     if (!root.visible || root.isDestroyed || key.defaultPrevented || key.ctrl || key.meta || key.option || key.super || key.hyper) return;
+    const playlist = selectedPlaylist();
+    const inEntries = renderer.currentFocusedRenderable === tracks;
+    if (submitting) {
+      key.preventDefault();
+      return;
+    }
     if (key.name === "escape") back();
-    else if (creating) return;
+    else if (action?.kind === "add") {
+      if (!picker.key(key.name)) return;
+    } else if (action?.kind === "delete" || action?.kind === "remove") {
+      if (key.name !== "y") return;
+      confirmEdit();
+    } else if (action) return;
     else if (key.name === "tab" && wide && details.visible && !viewingTitle) {
       if (renderer.currentFocusedRenderable === tracks) playlists.focus();
       else tracks.focus();
     } else if (key.name === "r") {
       created = false;
+      notice = "";
       void refresh();
     }
-    else if (key.name === "n" && !viewingTitle) create();
+    else if (key.name === "n" && !viewingTitle) editName();
+    else if (key.name === "e" && playlist && !inEntries && !viewingTitle) editName(playlist);
+    else if (key.name === "a" && playlist && inEntries && !viewingTitle) startAction({ kind: "add", playlist });
+    else if (key.name === "d" && playlist && !viewingTitle) {
+      if (!inEntries) startAction({ kind: "delete", playlist });
+      else {
+        const entry = selectedEntry();
+        if (entry && previewId === playlist.id && !entryLoading && !entryError) {
+          startAction({ kind: "remove", playlist, entry, position: tracks.getSelectedIndex() + 1 });
+        }
+      }
+    }
     else if (key.name === "q") options.onQuit();
     else return;
     key.preventDefault();
@@ -362,6 +512,7 @@ export function createPlaylistScreen(
     if (wide && !nowWide && renderer.currentFocusedRenderable === tracks) showingEntries = true;
     const openedSidebar = !wide && nowWide;
     wide = nowWide;
+    picker.resize(bodyWidth());
     update();
     setRows(selectedPlaylist()?.id);
     if (openedSidebar && root.visible) preview();
@@ -374,7 +525,7 @@ export function createPlaylistScreen(
   return {
     root,
     get empty() { return catalog?.length === 0; },
-    get waiting() { return loading && !creating && (catalog === undefined || catalog.length === 0); },
+    get waiting() { return loading && action === undefined && (catalog === undefined || catalog.length === 0); },
     setConfirmationSpace(active: boolean) {
       confirmationSpace = active;
       update();
@@ -383,15 +534,19 @@ export function createPlaylistScreen(
     show() {
       root.visible = true;
       created = false;
-      if (creating) name.focus();
-      else if (showingEntries) tracks.focus();
+      update();
+      if (showingEntries) tracks.focus();
       else playlists.focus();
-      void refresh();
+      if (!submitting) void refresh();
+    },
+    hide() {
+      picker.hide();
+      action = undefined;
+      if (!submitting) stopReads();
     },
     destroy() {
-      collectionRequest?.abort();
-      entryRequest?.abort();
-      clearTimeout(previewTimer);
+      picker.hide();
+      stopReads();
       renderer.off("resize", onResize);
       renderer.keyInput.off("keypress", onKeypress);
       root.destroyRecursively();

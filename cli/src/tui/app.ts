@@ -86,7 +86,7 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
   });
   library.root.visible = false;
   let libraryOpened = false;
-  const playlists = options.playlists === undefined ? undefined : createPlaylistScreen(renderer, options.playlists, {
+  const playlists = options.playlists === undefined ? undefined : createPlaylistScreen(renderer, options.playlists, tracks, {
     goToTransfer: () => open("Transfer"), onQuit: requestQuit, onState: updateBird, onCreated: confirmPlaylist,
   });
   const transfer = createPlatformSignInScreen(renderer, options.providerSignIn, options.providerPlaylists);
@@ -225,6 +225,7 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
     dismissConfirmation();
     if (current !== undefined) {
       if (current === transfer) transfer.hide();
+      if (current === playlists) playlists.hide();
       renderer.currentFocusedRenderable?.blur();
       current.root.visible = false;
       content.remove(current.root);

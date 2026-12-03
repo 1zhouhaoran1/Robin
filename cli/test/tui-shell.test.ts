@@ -38,6 +38,10 @@ function localPlaylists(initial: readonly Playlist[] = []) {
       items.push(value);
       return value;
     },
+    rename: async () => { throw new Error("Unexpected rename"); },
+    delete: async () => { throw new Error("Unexpected delete"); },
+    append: async () => { throw new Error("Unexpected append"); },
+    remove: async () => { throw new Error("Unexpected remove"); },
   };
   return { api, items };
 }

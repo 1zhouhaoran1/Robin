@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { LocalApiClient, LocalApiProblem } from "../../src/api/client";
 import { createListeningHistoryApi, type ListeningEvent } from "../../src/api/listening-history";
+import { createPlaylistsApi } from "../../src/api/playlists";
 import { createTracksApi } from "../../src/api/tracks";
 import { resolveServerJar, startLocalService } from "../../src/runtime/local-service";
 import { mountLibraryApp } from "../../src/tui/app";
@@ -27,6 +28,148 @@ async function waitForTui(predicate: () => boolean | Promise<boolean>, descripti
 }
 
 describe.skipIf(jar === null)("local service, end to end", () => {
+
+  test(
+    "OpenTUI manages playlist names and individual ordered entries across a restart",
+    async () => {
+      const previousLibrary = process.env.ROBIN_LIBRARY_PATH;
+      const directory = mkdtempSync(path.join(tmpdir(), "robin-edit-playlist-e2e-"));
+      process.env.ROBIN_LIBRARY_PATH = path.join(directory, "robin.db");
+      try {
+        async function withPlaylistScreen(run: (
+          setup: Awaited<ReturnType<typeof createTestRenderer>>,
+          tracks: ReturnType<typeof createTracksApi>,
+          playlists: ReturnType<typeof createPlaylistsApi>,
+          shows: (...parts: string[]) => Promise<void>,
+        ) => Promise<void>) {
+          const service = await startLocalService();
+          try {
+            const client = new LocalApiClient({ port: service.port, token: service.token });
+            const tracks = createTracksApi(client);
+            const playlists = createPlaylistsApi(client);
+            await using setup = await createTestRenderer({ width: 72, height: 26 });
+            const app = mountLibraryApp(setup.renderer, tracks, { playlists, reduceMotion: true });
+            try {
+              const shows = async (...parts: string[]) => {
+                try {
+                  await waitForTui(async () => {
+                    await setup.flush();
+                    const frame = setup.captureCharFrame();
+                    return parts.every((part) => frame.includes(part));
+                  }, parts.join(" and "));
+                } catch (error) {
+                  throw new Error(`${error}\n${setup.captureCharFrame()}`, { cause: error });
+                }
+              };
+              await run(setup, tracks, playlists, shows);
+            } finally {
+              app.destroy();
+            }
+          } finally {
+            await service.stop();
+          }
+        }
+
+        let playlistId: string;
+        let remainingIds: string[];
+        let sourceIds: string[];
+        await withPlaylistScreen(async (setup, tracks, playlists, shows) => {
+          const keys = setup.mockInput;
+          const first = await tracks.createTrack({ title: "Juniper Path", artist: "Trail Duo" });
+          const second = await tracks.createTrack({ title: "Evening Bells", artist: "City Ensemble" });
+          sourceIds = [first.id, second.id, first.id];
+          await shows("No local playlists yet.");
+          keys.pressKey("n");
+          await shows("New playlist");
+          await keys.typeText("Early Draft");
+          keys.pressEnter();
+          await shows("Early Draft", "Playlist created.", "e Rename");
+          keys.pressKey("e");
+          await shows("Rename Early Draft");
+          await keys.typeText("Evening Walk");
+          keys.pressEnter();
+          await shows("Evening Walk", "Playlist renamed.");
+          const { items } = await playlists.list();
+          expect(items.map((item) => item.name)).toEqual(["Evening Walk"]);
+          playlistId = items[0]!.id;
+
+          keys.pressEnter();
+          await shows("No tracks in this playlist.");
+          const appendViaSearch = async (title: string, count: number) => {
+            keys.pressKey("a");
+            await shows("Add a track to Evening Walk");
+            keys.pressKey("/");
+            await waitForTui(
+              () => setup.renderer.currentFocusedRenderable?.id === "playlist-track-search", "track search focus",
+            );
+            await keys.typeText(title);
+            keys.pressEnter();
+            await shows(title, "1 of 1 tracks");
+            keys.pressEnter();
+            await shows(`${count} tracks`, "Track added to the playlist.");
+          };
+          await appendViaSearch(first.title, 1);
+          await appendViaSearch(second.title, 2);
+          await appendViaSearch(first.title, 3);
+          await appendViaSearch(first.title, 4);
+
+          const { items: ordered } = await playlists.entries(playlistId);
+          expect(ordered.map((item) => item.track.id)).toEqual([...sourceIds, first.id]);
+          expect(new Set(ordered.map((item) => item.id)).size).toBe(4);
+          keys.pressKey("d");
+          await shows("Remove entry 4", "Other occurrences");
+          keys.pressEscape();
+          await Bun.sleep(100);
+          await shows("4 tracks");
+          expect((await playlists.entries(playlistId)).items).toEqual(ordered);
+
+          keys.pressKey("d");
+          await shows("Remove entry 4", "y Confirm");
+          keys.pressKey("y");
+          await shows("3 tracks", "Playlist entry removed.");
+          const { items: retained } = await playlists.entries(playlistId);
+          remainingIds = ordered.slice(0, 3).map((item) => item.id);
+          expect(retained.map((item) => item.id)).toEqual(remainingIds);
+        });
+
+        await withPlaylistScreen(async (setup, tracks, playlists, shows) => {
+          const keys = setup.mockInput;
+          await shows("Evening Walk");
+          keys.pressEnter();
+          await shows("3 tracks", "Juniper Path", "Evening Bells");
+          const { items } = await playlists.entries(playlistId!);
+          expect(items.map((item) => item.id)).toEqual(remainingIds!);
+          expect(items.map((item) => item.track.id)).toEqual(sourceIds!);
+          const frame = setup.captureCharFrame();
+          const first = frame.match(/1\s+Juniper Path/u)?.index ?? -1;
+          const second = frame.match(/2\s+Evening Bells/u)?.index ?? -1;
+          const third = frame.match(/3\s+Juniper Path/u)?.index ?? -1;
+          expect(first).toBeGreaterThanOrEqual(0);
+          expect(second).toBeGreaterThan(first);
+          expect(third).toBeGreaterThan(second);
+
+          keys.pressEscape();
+          await Bun.sleep(100);
+          keys.pressKey("d");
+          await shows("Delete playlist", "Saved tracks stay in the library.");
+          keys.pressEscape();
+          await Bun.sleep(100);
+          expect((await playlists.list()).items).toHaveLength(1);
+          keys.pressKey("d");
+          await shows("Delete playlist", "y Confirm");
+          keys.pressKey("y");
+          await shows("No local playlists yet.");
+          expect((await playlists.list()).items).toHaveLength(0);
+          expect((await tracks.listTracks()).total).toBe(2);
+        });
+      } finally {
+        if (previousLibrary === undefined) delete process.env.ROBIN_LIBRARY_PATH;
+        else process.env.ROBIN_LIBRARY_PATH = previousLibrary;
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+    120_000,
+  );
   test(
     "the CLI saves a track and the TUI shows it after restarting the service",
     async () => {
