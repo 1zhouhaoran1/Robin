@@ -1,15 +1,9 @@
 import { LocalApiClient, LocalApiProblem } from "../../api/client";
-import { createProviderSignInApi, providerNames, providerPlaylistTracksPath, type MusicPlatform, type ProviderSignInApi } from "../../api/provider-sign-in";
+import { createProviderPlaylistsApi } from "../../api/provider-playlists";
+import { createProviderSignInApi, providerNames, type MusicPlatform, type ProviderSignInApi } from "../../api/provider-sign-in";
 import { startLocalService } from "../../runtime/local-service";
 import { endProviderSession, signInToProvider } from "./sign-in-flow";
 import { renderTerminalQr } from "./terminal-qr";
-
-type PlaylistTracks = {
-  items: unknown[];
-  total: number;
-  complete: boolean;
-  warning?: { message: string } | null;
-};
 
 export function providerUsage(platform: MusicPlatform): string {
   return [
@@ -48,13 +42,13 @@ export async function runProviderCommand(platform: MusicPlatform, args: readonly
 
       const id = await signIn(signInApi, platform, signal);
       try {
-        const path = "/provider-sessions/" + encodeURIComponent(id) + "/playlists";
+        const playlistApi = createProviderPlaylistsApi(api);
         if (action === "playlists") {
-          const playlists = await api.request<{ items: unknown[] }>({ path, signal });
+          const playlists = await playlistApi.list(id, signal);
           process.stdout.write(JSON.stringify(playlists, null, 2) + "\n");
           return 0;
         }
-        const tracks = await api.request<PlaylistTracks>({ path: providerPlaylistTracksPath(id, playlistId), signal });
+        const tracks = await playlistApi.tracks(id, playlistId, signal);
         process.stdout.write(JSON.stringify(tracks, null, 2) + "\n");
         if (!tracks.complete) {
           process.stderr.write((tracks.warning?.message ?? "The playlist read is incomplete.") + "\n");

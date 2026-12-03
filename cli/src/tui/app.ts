@@ -4,6 +4,7 @@ import {
 } from "@opentui/core";
 import type { ListeningHistoryApi } from "../api/listening-history";
 import type { PlaylistsApi } from "../api/playlists";
+import type { ProviderPlaylistsApi } from "../api/provider-playlists";
 import type { ProviderSignInApi } from "../api/provider-sign-in";
 import type { TracksApi } from "../api/tracks";
 import { createLibraryScreen, type LibraryScreen } from "../features/library/library-screen";
@@ -28,6 +29,7 @@ type AppOptions = {
   readonly history?: ListeningHistoryApi;
   readonly playlists?: PlaylistsApi;
   readonly providerSignIn?: ProviderSignInApi;
+  readonly providerPlaylists?: ProviderPlaylistsApi;
   readonly reduceMotion?: boolean;
 };
 const navigation: readonly Destination[] = ["Playlists", "Library", "History", "Transfer"];
@@ -87,7 +89,7 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
   const playlists = options.playlists === undefined ? undefined : createPlaylistScreen(renderer, options.playlists, {
     goToTransfer: () => open("Transfer"), onQuit: requestQuit, onState: updateBird, onCreated: confirmPlaylist,
   });
-  const transfer = createPlatformSignInScreen(renderer, options.providerSignIn);
+  const transfer = createPlatformSignInScreen(renderer, options.providerSignIn, options.providerPlaylists);
 
   function tabLabels() {
     return navigation.map((item, i) => item === destination ? `[${i + 1} ${item}]` : ` ${i + 1} ${item} `);
@@ -311,11 +313,12 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
 /** Opens the interactive terminal interface and resolves once the user quits. */
 export async function runTui(
   tracks: TracksApi, history: ListeningHistoryApi, playlists: PlaylistsApi, providerSignIn: ProviderSignInApi,
+  providerPlaylists: ProviderPlaylistsApi,
 ): Promise<void> {
   const quit = Promise.withResolvers<void>();
   const renderer = await createCliRenderer({ exitOnCtrlC: true, onDestroy: () => quit.resolve() });
   const app = mountLibraryApp(renderer, tracks, {
-    history, playlists, providerSignIn, onQuit: quit.resolve, reduceMotion: process.env.ROBIN_REDUCE_MOTION === "1",
+    history, playlists, providerSignIn, providerPlaylists, onQuit: quit.resolve, reduceMotion: process.env.ROBIN_REDUCE_MOTION === "1",
   });
   try {
     await quit.promise;
