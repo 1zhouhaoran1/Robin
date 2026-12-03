@@ -11,7 +11,7 @@ import { createPlaylistsApi } from "./api/playlists";
 import { createTracksApi } from "./api/tracks";
 import { TRACK_COMMANDS, parseCommand, runTrackCommand, type CommandIo } from "./features/library/library-commands";
 import { HISTORY_COMMAND, parseHistoryCommand, runHistoryCommand } from "./features/listening-history/history-command";
-import { NETEASE_COMMANDS, runNetEase } from "./features/platform-sign-in/netease-command";
+import { providerUsage, runProviderCommand } from "./features/platform-sign-in/provider-command";
 import { LocalServiceError, startLocalService, type LocalService } from "./runtime/local-service";
 import { runTui } from "./tui/app";
 
@@ -21,7 +21,7 @@ const CLI_USAGE = `Usage: robin <command>
 Commands:
 ${TRACK_COMMANDS}
 ${HISTORY_COMMAND}
-${NETEASE_COMMANDS}
+${providerUsage("netease")}
 
 Run robin without arguments in an interactive terminal to open the TUI.
 Data goes to stdout and errors go to stderr.`;
@@ -37,7 +37,9 @@ async function main(args: readonly string[]): Promise<number> {
     return 0;
   }
 
-  if (option === "netease") return await runNetEase(args.slice(1));
+  if (option === "netease" || option === "qq-music" || option === "kugou") {
+    return await runProviderCommand(option, args.slice(1));
+  }
 
   const interactive = args.length === 0 && process.stdin.isTTY === true && process.stdout.isTTY === true;
   const command = option === "history" ? parseHistoryCommand(args.slice(1)) : args.length === 0 ? null : parseCommand(args);

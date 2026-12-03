@@ -1,5 +1,7 @@
 package io.github.ling71671.robin.platforms.netease
 
+import io.github.ling71671.robin.platforms.ProviderSignInRequired
+import io.github.ling71671.robin.platforms.ProviderUnavailable
 import java.math.BigInteger
 import java.net.URI
 import java.net.URLEncoder
@@ -19,10 +21,6 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
-
-internal class NetEaseUnavailable : RuntimeException()
-internal class NetEaseSignInRequired : RuntimeException()
-internal class NetEasePlaylistNotFound : RuntimeException()
 
 internal enum class NetEaseEndpoint(val path: String, val web: Boolean = false) {
     QR_KEY("/api/login/qrcode/unikey"),
@@ -101,19 +99,19 @@ internal class NetEaseHttp(
         val response = try {
             http.send(request, HttpResponse.BodyHandlers.ofString())
         } catch (_: java.io.IOException) {
-            throw NetEaseUnavailable()
+            throw ProviderUnavailable()
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            throw NetEaseUnavailable()
+            throw ProviderUnavailable()
         }
-        if (credential != null && response.statusCode() in listOf(401, 403)) throw NetEaseSignInRequired()
-        if (response.statusCode() != 200) throw NetEaseUnavailable()
+        if (credential != null && response.statusCode() in listOf(401, 403)) throw ProviderSignInRequired()
+        if (response.statusCode() != 200) throw ProviderUnavailable()
         val body = try {
             json.readTree(response.body())
         } catch (_: tools.jackson.core.JacksonException) {
-            throw NetEaseUnavailable()
+            throw ProviderUnavailable()
         }
-        if (!body.isObject) throw NetEaseUnavailable()
+        if (!body.isObject) throw ProviderUnavailable()
         val setCookies = response.headers().allValues("Set-Cookie")
         NetEaseCredential.extract(setCookies)["NMTID"]?.let { deviceCookie = it }
         return NetEaseReply(body, setCookies)

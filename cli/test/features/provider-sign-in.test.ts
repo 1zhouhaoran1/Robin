@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { LocalApiClient } from "../../src/api/client";
 import {
   createProviderSignInApi,
+  providerPlaylistTracksPath,
   type ProviderSession,
   type WaitingProviderSession,
 } from "../../src/api/provider-sign-in";
@@ -118,4 +119,40 @@ test("cancels a waiting session even after the sign-in signal has been aborted",
     onWaiting: () => { abort.abort(); },
   })).rejects.toMatchObject({ name: "AbortError" });
   expect(requests).toEqual([`POST ${PATH}`, `DELETE ${PATH}/${FIRST.id}`]);
+});
+
+test("a QQ Music sign-in cannot adopt a Kugou session returned by a poll", async () => {
+  const { api, requests, startBodies } = mockSessions(
+    { ...WAITING, platform: "qq-music" },
+    { ...SECOND, platform: "kugou", status: "authorized" },
+  );
+  await expect(signInToProvider(api, "qq-music", {
+    signal: new AbortController().signal,
+    onWaiting: () => {},
+  })).rejects.toThrow("different sign-in session");
+  expect(startBodies).toEqual([{ platform: "qq-music" }]);
+  expect(requests.at(-1)).toBe(`DELETE ${PATH}/${FIRST.id}`);
+});
+
+test("a mismatched initial platform is rejected before its challenge is displayed", async () => {
+  const { api, requests } = mockSessions({ ...WAITING, platform: "qq-music" });
+  await expect(signInToProvider(api, "kugou", {
+    signal: new AbortController().signal,
+    onWaiting: () => { throw new Error("Unexpected QR display"); },
+  })).rejects.toThrow("different platform");
+  expect(requests).toEqual([`POST ${PATH}`]);
+});
+
+test("opaque playlist IDs stay inside one URL path segment", () => {
+  for (const [id, encoded] of [
+    ["remote:mix/收藏?part#frag%2F;\\", "remote%3Amix%2F%E6%94%B6%E8%97%8F%3Fpart%23frag%252F%3B%5C"],
+    [".", "%2E;"],
+    ["..", "%2E%2E;"],
+    ["123456", "123456"],
+  ] as const) {
+    const url = new URL(providerPlaylistTracksPath(FIRST.id, id), "http://localhost");
+    expect(url.pathname).toBe("/provider-sessions/" + FIRST.id + "/playlists/" + encoded + "/tracks");
+    expect(url.search).toBe("");
+    expect(url.hash).toBe("");
+  }
 });

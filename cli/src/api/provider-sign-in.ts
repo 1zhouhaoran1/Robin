@@ -33,6 +33,12 @@ export interface ProviderSignInApi {
 
 const SESSIONS = "/provider-sessions";
 
+export function providerPlaylistTracksPath(sessionId: string, playlistId: string): string {
+  // The empty matrix suffix keeps literal dot IDs from becoming URI navigation segments.
+  const segment = playlistId === "." ? "%2E;" : playlistId === ".." ? "%2E%2E;" : encodeURIComponent(playlistId);
+  return SESSIONS + "/" + encodeURIComponent(sessionId) + "/playlists/" + segment + "/tracks";
+}
+
 /** The service owns credentials. The client works with session IDs and status only. */
 export function createProviderSignInApi(client: LocalApiClient): ProviderSignInApi {
   return {
