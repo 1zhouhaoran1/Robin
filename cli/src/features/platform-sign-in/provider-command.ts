@@ -29,7 +29,8 @@ export async function runProviderCommand(platform: MusicPlatform, args: readonly
   const name = names[platform];
   const [action, playlistId = ""] = args;
   const validAction = (action === "playlists" || action === "logout") && args.length === 1;
-  const validTracks = action === "tracks" && args.length === 2 && playlistId.length > 0;
+  const validId = platform === "netease" ? /^[1-9][0-9]{0,19}$/.test(playlistId) : playlistId.length > 0;
+  const validTracks = action === "tracks" && args.length === 2 && validId;
   if (!validAction && !validTracks) {
     process.stderr.write("Usage:\n" + providerUsage(platform) + "\n");
     return 2;
