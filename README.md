@@ -108,29 +108,36 @@ animations. The [terminal guide](docs/TUI.md) describes the shared shell in full
 
 ### Command mode
 
-`track add` prints the saved track:
+Each example below is the actual output of the command shown above it, from one
+run against a throwaway library.
+
+```sh
+pnpm start track add "Midnight Walk" "North Harbor"
+```
 
 ```json
 {
-  "id": "6969d360-4d31-43a8-8bf7-c55e0c4ef125",
+  "id": "a93cf682-b750-4310-8a6a-2b7173d2c882",
   "title": "Midnight Walk",
   "artist": "North Harbor",
   "favorite": false,
-  "createdAt": "2026-12-03T12:39:08.035Z"
+  "createdAt": "2026-12-03T12:57:38.975Z"
 }
 ```
 
-`track list` prints a page (`--limit N`, `--offset N`), newest first:
+```sh
+pnpm start track list --limit 2
+```
 
 ```json
 {
   "items": [
     {
-      "id": "6969d360-4d31-43a8-8bf7-c55e0c4ef125",
+      "id": "a93cf682-b750-4310-8a6a-2b7173d2c882",
       "title": "Midnight Walk",
       "artist": "North Harbor",
       "favorite": false,
-      "createdAt": "2026-12-03T12:39:08.035Z"
+      "createdAt": "2026-12-03T12:57:38.975Z"
     }
   ],
   "limit": 2,
@@ -139,18 +146,25 @@ animations. The [terminal guide](docs/TUI.md) describes the shared shell in full
 }
 ```
 
-`history record <track-id>` prints the recorded listen and keeps it after the
-track is edited or deleted:
+`track list` also accepts `--offset N`; without flags it prints the default page
+of 50, newest first.
+
+```sh
+pnpm start history record a93cf682-b750-4310-8a6a-2b7173d2c882
+```
 
 ```json
 {
   "id": 1,
-  "trackId": "260bc089-2b72-4649-b19c-3102c22baf08",
+  "trackId": "a93cf682-b750-4310-8a6a-2b7173d2c882",
   "title": "Midnight Walk",
   "artist": "North Harbor",
-  "recordedAt": "2026-12-03T12:40:35.489Z"
+  "recordedAt": "2026-12-03T12:57:47.686Z"
 }
 ```
+
+The recorded listen keeps its title, artist and time after the track is edited
+or deleted.
 
 ### NetEase Cloud Music
 
