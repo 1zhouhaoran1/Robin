@@ -37,7 +37,7 @@ async function main(args: readonly string[]): Promise<number> {
     return 0;
   }
 
-  if (option === "netease" || option === "qq-music" || option === "kugou") {
+  if (option === "netease") {
     return await runProviderCommand(option, args.slice(1));
   }
 
