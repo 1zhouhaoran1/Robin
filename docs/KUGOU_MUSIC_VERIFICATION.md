@@ -42,3 +42,36 @@ The wrapper exposes the provider JSON under `body`. Only the listed aggregates a
 For Issue #14, check each echoed page or offset, stable totals, consecutive positions, and the accumulated length. Treat an early empty page, a failed read, a repeated request range, a changing total or an order-control mismatch as a partial result. Keep the verified prefix and surface the discrepancy. Preserve intentional repetitions by assigning the same fixture-local label to each occurrence and retaining every position.
 
 The verifier ran outside Robin on Windows. Requests after sign-in were read-only. Credentials, challenge material, account identifiers and raw responses stayed in memory. The retained evidence contains synthetic labels and aggregate counts. The reference code is MIT-licensed and its README describes research and educational use. This run covers one account, one selected playlist and one client revision. [License](https://github.com/MakcRe/KuGouMusicApi/blob/034bf82c66e1e1414ea49fad51f5ebc7a48fd297/LICENSE) · [Usage disclaimer](https://github.com/MakcRe/KuGouMusicApi/blob/034bf82c66e1e1414ea49fad51f5ebc7a48fd297/README.md)
+
+## Issue #36 Kotlin adapter verification
+
+On Windows, the Robin CLI displayed the Kotlin service's QR challenge in an interactive terminal. The account holder scanned it with the Kugou Music app and confirmed sign-in. A new CLI process restored the user-scoped DPAPI credential and listed the account's playlists. Another process read the selected playlist from the packaged service. The final `kugou logout` exited successfully and the isolated profile's Kugou credential file was absent afterward.
+
+### Authenticated reads
+
+The account check matched the listing's user ID to the identity in the authorization response. Four requests at size 4 returned **4, 4, 2, 0** rows. Nine creator IDs matched the account and the reported collected count was one. The adapter confirmed the selected global collection ID in the detail response and used the account listing's local list ID for Cloud track requests.
+
+| Cloud request | Logical offset | Requested | Returned | Reported total |
+|---|---:|---:|---:|---:|
+| Page 1 | 0 | 30 | 30 | 84 |
+| Page 2 | 30 | 30 | 30 | 84 |
+| Page 3 | 60 | 30 | 24 | 84 |
+| Terminal probe | 90 | 30 | 0 | 84 |
+| Independent read | 0 | 84 | 84 | 84 |
+
+All 84 ordered identities matched the independent Cloud read. The packaged CLI returned `complete=true`. All 84 positions had a title, 83 had artists, and 80 had an album. Every identity was distinct in this playlist. Repeated entries were tested with synthetic data. The order comparison covers the Cloud responses. The app's visible sort was outside this comparison.
+
+### Protocol and security review
+
+The two login GET requests use the Web MD5 signature. The Kotlin adapter builds the reference H5 URL locally from the challenge key and passes the textual payload to the existing terminal renderer. Poll values 0, 1, 2, and 4 represent expired, waiting for scan, waiting for confirmation, and authorized. The reference gives no separate numeric rejection value. Unknown poll values fail closed. The local challenge window is three minutes. Polling starts at two seconds and the session manager backs off on transient failures. The live run established successful authorization. Intermediate polling states, cancellation, and late replies have deterministic test coverage.
+
+The three read-only POST requests use the standard Android MD5 signature over sorted parameters and the serialized JSON body. Both request families use timestamp and client context. The Cloud list operations use the cloudlist router and detail uses the pubsongs router. The wrapper's in-memory cookie values become token and user ID parameters in the native requests. These five endpoints use neither the reference's separate RSA/AES Cloud operations nor a device-verification simulator. Robin uses JVM HTTP and cryptography and bundles the pinned reference's MIT notice. [Reference request helper](https://github.com/MakcRe/KuGouMusicApi/blob/034bf82c66e1e1414ea49fad51f5ebc7a48fd297/util/request.js)
+
+The adapter uses the shared registry, session lifecycle, local bearer authentication, no-store responses and per-platform DPAPI store. Upstream requests use fixed HTTPS origins, connection and request timeouts, and disabled redirects. Failures expose local error or warning codes. The adapter does not log request URLs, QR material, credentials or response bodies. An independent read that the source cannot fulfill produces an incomplete result.
+
+### Test evidence
+
+- Windows JDK 21, repository Gradle Wrapper, `:server:test :server:build` passed with 103 tests, including six NetEase provider tests and the opt-in authorized read. Ordinary CI skips the live test. To repeat that read, set `ROBIN_KUGOU_VERIFY_DIR` to an isolated profile already authorized through the CLI and run `:server:test --tests "*KugouLiveReadTest" --rerun-tasks`. The test emits aggregate counts.
+- Synthetic tests cover both signing variants, wire parameters, challenge states, credential and account validation, Windows DPAPI restoration and corruption, and account membership. Track tests exercise missing pages, changed totals and order, the terminal probe, repeated tracks, and optional metadata. Shared route and session tests cover authorization, cache control, cancellation races and warning serialization.
+- Packaged Windows checks exercised the CLI against `robin-server.jar`, including Kugou sign-in, restart, listing, track reading and logout. The packaged end-to-end suite passed all five cases, including NetEase logout.
+- With pnpm 12.25.1 and Bun 1.4.5, the frozen install and type check passed. The CLI suite with the JAR present passed 83 cases and skipped the missing-archive case. Before packaging, that case passed in the 79-test run, with the five packaged tests skipped.

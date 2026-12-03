@@ -354,6 +354,7 @@ describe.skipIf(jar === null)("local service, end to end", () => {
   test.each([
     ["netease", "NetEase Cloud Music"],
     ["qq-music", "QQ Music"],
+    ["kugou", "Kugou Music"],
   ])(
     "the %s logout command runs through the shared service handshake",
     async (platform, name) => {
