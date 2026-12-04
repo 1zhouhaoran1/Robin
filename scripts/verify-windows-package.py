@@ -223,6 +223,10 @@ def read_until(predicate, timeout, label):
         if pty.isalive():
             chunk = pty.read()
             if chunk:
+                # ConPTY can wait for the terminal host's primary device attributes
+                # before it starts forwarding the application's screen.
+                if "\x1b[c" in buffer[-2:] + chunk:
+                    pty.write("\x1b[?1;2c")
                 buffer += chunk
                 screen.feed(chunk)
         if predicate(screen.text()):
