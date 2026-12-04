@@ -1,4 +1,5 @@
-import type { ImportPreview, ProviderPlaylist, ProviderPlaylistTracks } from "../../api/provider-playlists";
+import { LocalApiProblem } from "../../api/client";
+import type { ImportDecision, ImportResult, ProviderPlaylistsApi, ImportPreview, ProviderPlaylist, ProviderPlaylistTracks } from "../../api/provider-playlists";
 import { palette } from "../../tui/theme";
 
 const actions = { new: "Add track", duplicate: "Reuse track", uncertain: "Hold for review", invalid: "Skip entry" };
@@ -22,10 +23,71 @@ function wrap(text: string, width: number): string[] {
   return [...lines, line];
 }
 
-export function createImportReview(playlist: ProviderPlaylist, source: ProviderPlaylistTracks, plan: ImportPreview) {
+interface ReviewControls {
+  commit: ProviderPlaylistsApi["commit"];
+  repaint(): void;
+  refresh(): void;
+  openPlaylist(id: string): void;
+}
+
+export function createImportReview(playlist: ProviderPlaylist, source: ProviderPlaylistTracks, plan: ImportPreview, controls: ReviewControls) {
   if (plan.entries.length !== source.items.length) throw new Error("Incomplete import plan");
   const counts = { new: 0, duplicate: 0, uncertain: 0, invalid: 0 };
   for (const entry of plan.entries) counts[entry.category]++;
+  const decisions: ImportDecision[] = plan.entries.map((row) =>
+    row.category === "new" ? "add" : row.category === "duplicate" ? "reuse" : "skip");
+  let stage: "review" | "confirm" | "saving" | "success" | "stale" | "error" = "review";
+  let confirmFocused = false;
+  let pending: AbortController | undefined;
+  let result: ImportResult | undefined;
+  let problem = "";
+
+  // A repeated occurrence can only reuse an earlier source row when that row is accepted.
+  function decisionAt(i: number): ImportDecision {
+    const row = plan.entries[i]!;
+    const selected = decisions[i]!;
+    if (selected === "reuse" && row.category === "duplicate" && row.sourcePosition !== null
+      && decisions[row.sourcePosition - 1] === "skip") return "skip";
+    return selected;
+  }
+
+  function label(i: number) {
+    const row = plan.entries[i]!;
+    const decision = decisionAt(i);
+    if (decision === "skip" && row.category === "uncertain") return "Hold for review (skip)";
+    return decision === "add" ? actions.new : decision === "reuse" ? actions.duplicate : actions.invalid;
+  }
+
+  function changeChoice() {
+    const row = plan.entries[index];
+    if (!row) return;
+    const choices: ImportDecision[] = ["skip"];
+    if (row.canAdd) choices.push("add");
+    if (row.localMatch || (row.category === "duplicate" && row.sourcePosition !== null
+      && decisions[row.sourcePosition - 1] !== "skip")) choices.push("reuse");
+    decisions[index] = choices[(choices.indexOf(decisionAt(index)) + 1) % choices.length]!;
+  }
+
+  async function commit() {
+    const current = pending = new AbortController();
+    stage = "saving";
+    controls.repaint();
+    try {
+      const saved = await controls.commit(plan.previewId, {
+        decisions: decisions.map((_, i) => decisionAt(i)), playlist: { action: "copy", name: playlist.name },
+      }, AbortSignal.any([current.signal, AbortSignal.timeout(30_000)]));
+      if (current.signal.aborted) return;
+      result = saved;
+      stage = "success";
+    } catch (error) {
+      if (current.signal.aborted) return;
+      stage = error instanceof LocalApiProblem && error.type === "urn:robin:problem:stale-preview" ? "stale" : "error";
+      problem = error instanceof LocalApiProblem ? error.detail : "Could not confirm the import.";
+    } finally {
+      if (!current.signal.aborted) controls.repaint();
+    }
+  }
+
   let index = 0;
   let pageSize = 1;
   let detail = false;
@@ -34,12 +96,28 @@ export function createImportReview(playlist: ProviderPlaylist, source: ProviderP
 
   function lines(width: number, height: number) {
     const heading = { text: "Import preview · " + playlist.name, color: palette.accent };
+    if (stage === "saving") return [heading, { text: "Saving import…" }];
+    if (stage === "success" && result) return [heading,
+      { text: `Imported · ${result.createdTracks} new tracks · ${result.addedEntries} playlist entries`, color: palette.positive },
+      { text: "> Open local playlist (Enter)  Esc Back" }];
+    if (stage === "stale" || stage === "error") return [heading, ...wrap(problem, width).map((text) => ({ text })),
+      { text: stage === "stale" ? "Enter Refresh preview  Esc Back" : "Enter Retry confirmation  Esc Back" }];
+    if (stage === "confirm") {
+      const accepted = decisions.map((_, i) => decisionAt(i));
+      const count = (kind: ImportDecision) => accepted.filter((choice) => choice === kind).length;
+      return [heading, { text: "Local library · Create ordered copy" },
+        { text: `Add ${count("add")} · Reuse ${count("reuse")} · Skip ${count("skip")}` },
+        ...(source.complete ? [] : wrap(`Partial: ${source.items.length} of ${source.total} · ${source.warning.message}`, width)
+          .slice(0, Math.max(1, height - 5)).map((text) => ({ text }))),
+        { text: (confirmFocused ? "  " : "> ") + "Back to review" },
+        { text: (confirmFocused ? "> " : "  ") + "Confirm import" }];
+    }
     const entry = plan.entries[index];
     const track = source.items[index];
     if (detail && entry && track) {
       const match = entry.localMatch;
       const fields = [
-        `#${index + 1} · ${entry.category} · ${actions[entry.category]}`,
+        `#${index + 1} · ${entry.category} · ${label(index)}`,
         entry.reason,
         "Title: " + track.title, "Artists: " + track.artists.join(", "), "Source ID: " + track.id,
         ...(track.album === null ? [] : ["Album: " + track.album]),
@@ -67,14 +145,28 @@ export function createImportReview(playlist: ProviderPlaylist, source: ProviderP
     pageSize = Math.max(1, height - header.length - 1);
     const offset = Math.max(0, Math.min(Math.floor(index / pageSize) * pageSize, plan.entries.length - pageSize));
     return [...header, ...plan.entries.slice(offset, offset + pageSize).map((item, i) => ({
-      text: `${offset + i === index ? "> " : "  "}${offset + i + 1}. ${actions[item.category]} · ${source.items[offset + i]!.title}`,
+      text: `${offset + i === index ? "> " : "  "}${offset + i + 1}. ${label(offset + i)} · ${source.items[offset + i]!.title}`,
       color: offset + i === index ? palette.accent : palette.ink,
     })), ...(plan.entries.length ? [] : [{ text: source.complete ? "Empty playlist." : "No available entries." }]),
-    { text: "↑/↓ Move  Enter Details  Esc Cancel", color: palette.muted }];
+    { text: "Enter Details  Space Choose  i Confirm  Esc Cancel", color: palette.muted }];
   }
 
   function key(name: string): boolean {
-    if (detail && name === "escape") detail = false;
+    if (stage === "saving") return name === "return" || name === "escape";
+    if (stage === "success" && name === "return" && result?.playlistId) { controls.openPlaylist(result.playlistId); return true; }
+    if (stage === "stale" && name === "return") { controls.refresh(); return true; }
+    if (stage === "error" && name === "return") { void commit(); return true; }
+    if (stage === "confirm") {
+      if (name === "escape" || (name === "return" && !confirmFocused)) stage = "review";
+      else if (name === "up" || name === "down" || name === "tab") confirmFocused = !confirmFocused;
+      else if (name === "return") void commit();
+      else return false;
+      return true;
+    }
+    if (stage !== "review") return false;
+    if (!detail && name === "i") { confirmFocused = false; stage = "confirm"; }
+    else if (!detail && name === "space") changeChoice();
+    else if (detail && name === "escape") detail = false;
     else if (!detail && name === "return" && plan.entries.length) { detail = true; scroll = 0; }
     else {
       const step = name === "up" ? -1 : name === "down" ? 1 : name === "pageup" ? -pageSize : name === "pagedown" ? pageSize : 0;
@@ -85,5 +177,5 @@ export function createImportReview(playlist: ProviderPlaylist, source: ProviderP
     return true;
   }
 
-  return { lines, key };
+  return { lines, key, stop: () => pending?.abort() };
 }

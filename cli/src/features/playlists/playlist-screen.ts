@@ -531,6 +531,12 @@ export function createPlaylistScreen(
       update();
       setRows(selectedPlaylist()?.id);
     },
+    openEntries(id: string) {
+      viewingTitle = false;
+      showingEntries = true;
+      void refresh(id);
+      tracks.focus();
+    },
     show() {
       root.visible = true;
       created = false;

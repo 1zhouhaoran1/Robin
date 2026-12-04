@@ -89,7 +89,12 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
   const playlists = options.playlists === undefined ? undefined : createPlaylistScreen(renderer, options.playlists, tracks, {
     goToTransfer: () => open("Transfer"), onQuit: requestQuit, onState: updateBird, onCreated: confirmPlaylist,
   });
-  const transfer = createPlatformSignInScreen(renderer, options.providerSignIn, options.providerPlaylists);
+  const transfer = createPlatformSignInScreen(renderer, options.providerSignIn, options.providerPlaylists, openPlaylist);
+
+  function openPlaylist(id: string) {
+    open("Playlists");
+    playlists?.openEntries(id);
+  }
 
   function tabLabels() {
     return navigation.map((item, i) => item === destination ? `[${i + 1} ${item}]` : ` ${i + 1} ${item} `);
