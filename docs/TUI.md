@@ -176,6 +176,15 @@ Expiry replaces the code with **Code expired** and focuses **Retry**. On failure
 
 ### Import review and file export
 
+In Playlists, press `x` on a playlist or one of its entries to export that playlist.
+You can also choose **Export local playlist** in Transfer and select the playlist there.
+Enter a destination path, review the name and entry count, and press `y` to save.
+If the file exists, press `r` to replace it or Esc to edit the path.
+In the receiving library, choose **Open Robin JSON file** in Transfer and enter its path.
+The file opens in the same ordered import preview as an account playlist. Esc returns to
+the path field. Press `i`, select **Confirm import** and press Enter to save the copy.
+After success, Enter opens its local entries.
+
 In Transfer, sign in and open an account playlist. Press Enter on a complete read to preview an ordered copy in the local library. On an incomplete read, Enter retries and `p` previews the available entries with the provider warning. The plan lists every source position and its proposed action. Use the arrows or PgUp/PgDn to browse, then Enter to inspect the reason, source metadata and any proposed match. Esc returns from details to the plan. Esc in the plan cancels and restores the selected track. Opening, browsing and cancelling this preview only read local data.
 
 In the plan, Space changes the selected row's decision. Uncertain rows start skipped.
@@ -184,7 +193,7 @@ Press Down or Tab to select **Confirm import**, then Enter to save. On success, 
 opens the local playlist. After a stale preview, Enter requests a fresh comparison.
 After a connection failure, Enter retries the same confirmation.
 
-The following steps also describe the planned file import, additional playlist choices and export flows.
+The following design also describes additional playlist choices.
 
 1. **Choose the input.** Open a Robin JSON v1 file, or sign in and select an account playlist. Keep the source name and playlist name visible. For a platform read, show retrieved and expected counts where known. For example, **Night Train · 60 of 84 entries · page 3 failed** offers Retry first. A separate **Review 60 available entries** action carries the partial-result warning into review. Opening a file, selecting a playlist or accepting a partial read leaves the library untouched.
 2. **Review the changes.** Show the destination library and counts for new tracks, duplicates, uncertain matches and invalid entries. Open a group to inspect a row, the proposed local match and any conflicting fields or validation reason. Reuse a reliable match, resolve or skip uncertain records, and exclude invalid ones. Offer an ordered copy, skip, or append missing tracks to a selected playlist. Show the resulting entry order, including repetitions. Esc from a row returns to its group. Cancelling the preview discards the staged decisions.

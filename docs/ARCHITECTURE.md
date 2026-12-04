@@ -83,6 +83,16 @@ sequenceDiagram
 
 The source adapters and the local file importer map to the same playlist and track model. A user can preview an external playlist directly or save it as a local export for later import. **Robin JSON v1** contains `schemaVersion`, `tracks` and `playlists`. Each playlist holds its name and an ordered list of file-local track IDs. Track metadata can include its source platform and remote ID. Round-tripping a playlist preserves its name, track order and intentional repetitions.
 
+A shared v1 file encodes one playlist in UTF-8 JSON. Each distinct library track receives an ID scoped to that file. Each occurrence references that ID in `trackIds`. The exporter includes the display title and artist and omits library IDs, favorites and listening history.
+
+```json
+{
+  "schemaVersion": 1,
+  "tracks": [{"id": "1", "title": "Ember", "artist": "Copper Choir"}],
+  "playlists": [{"name": "Glass Atlas", "trackIds": ["1", "1"]}]
+}
+```
+
 1. **Preview.** Validate fields, source completeness and file-local references before staging. If a platform page fails or the retrieved count differs from its reported total, show the discrepancy and let the user retry or explicitly accept the partial result. Classify new, duplicate, uncertain and invalid records within the input and against the library.
 2. **Match.** Match a recognized source ID or equivalent valid ISRC first. Conflicting identifiers go to review. A normalized title and artist match produces candidates for review. Album and duration can help rank them. Apply metadata changes only after the user resolves conflicts.
 3. **Choose playlist behavior.** Create an ordered copy, skip it, or append tracks missing from a selected local playlist. The preview can default to skipping a playlist with the same name and resolved ordered contents.

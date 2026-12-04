@@ -87,9 +87,14 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
   library.root.visible = false;
   let libraryOpened = false;
   const playlists = options.playlists === undefined ? undefined : createPlaylistScreen(renderer, options.playlists, tracks, {
+    exportFile: options.providerPlaylists && ((playlist) => {
+      open("Transfer");
+      transfer.exportPlaylist(playlist);
+    }),
     goToTransfer: () => open("Transfer"), onQuit: requestQuit, onState: updateBird, onCreated: confirmPlaylist,
   });
-  const transfer = createPlatformSignInScreen(renderer, options.providerSignIn, options.providerPlaylists, openPlaylist);
+  const transfer = createPlatformSignInScreen(renderer, options.providerSignIn, options.providerPlaylists,
+    openPlaylist, options.playlists, () => open("Playlists"));
 
   function openPlaylist(id: string) {
     open("Playlists");
@@ -255,7 +260,10 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
       return;
     }
     dismissConfirmation();
-    if (renderer.currentFocusedRenderable instanceof InputRenderable) return;
+    if (renderer.currentFocusedRenderable instanceof InputRenderable) {
+      if (destination === "Transfer" && key.name === "escape" && transfer.key(key.name)) key.preventDefault();
+      return;
+    }
     if (destination === "Transfer" && transfer.key(key.name)) {
       key.preventDefault();
       return;
