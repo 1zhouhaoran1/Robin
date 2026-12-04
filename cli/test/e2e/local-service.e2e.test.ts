@@ -30,7 +30,7 @@ async function waitForTui(predicate: () => boolean | Promise<boolean>, descripti
 
 describe.skipIf(jar === null)("local service, end to end", () => {
 
-  test("Transfer previews four import outcomes and cancellation preserves the library", async () => {
+  test("Transfer cancels, refreshes a stale preview and opens the confirmed ordered copy", async () => {
     const directory = mkdtempSync(path.join(tmpdir(), "robin-preview-"));
     const previousLibrary = process.env.ROBIN_LIBRARY_PATH;
     process.env.ROBIN_LIBRARY_PATH = path.join(directory, "robin.db");
@@ -106,6 +106,30 @@ describe.skipIf(jar === null)("local service, end to end", () => {
           await keys.pressEscape();
           await shows("Incomplete playlist", "> 2. NIGHT");
           expect(await snapshot()).toEqual(before);
+
+          keys.pressKey("p");
+          await shows("Import preview", "i Confirm");
+          await tracks.createTrack({ title: "Separate edit", artist: "Finch" });
+          keys.pressKey("i");
+          await shows("> Back to review", "Partial: 4 of 5");
+          await keys.pressArrow("down");
+          await shows("> Confirm import");
+          keys.pressEnter();
+          await shows("Refresh preview");
+          keys.pressEnter();
+          await shows("Import preview", "i Confirm");
+          keys.pressKey("i");
+          await shows("> Back to review", "Add 1 · Reuse 1 · Skip 2");
+          await keys.pressArrow("down");
+          await shows("> Confirm import");
+          keys.pressEnter();
+          await shows("Imported · 1 new track · 2 playlist entries", "Open local playlist");
+          keys.pressEnter();
+          await shows("Remote set", "2 tracks", "Glass Orchard");
+          const copy = (await playlists.list()).items.find((item) => item.name === "Remote set")!;
+          const entries = (await playlists.entries(copy.id)).items;
+          expect(entries.map((entry) => entry.track.title)).toEqual(["Glass Orchard", "Glass Orchard"]);
+          expect(entries[0]!.track.id).toBe(entries[1]!.track.id);
         } finally {
           app.destroy();
         }

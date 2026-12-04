@@ -31,11 +31,28 @@ export type ProviderPlaylistTracks = {
 export interface ProviderPlaylistsApi {
   list(session: string, signal: AbortSignal): Promise<{ items: readonly ProviderPlaylist[] }>;
   tracks(session: string, playlist: string, signal: AbortSignal): Promise<ProviderPlaylistTracks>;
-  preview(platform: MusicPlatform, items: readonly ProviderTrack[], signal: AbortSignal): Promise<ImportPreview>;
+  preview(platform: MusicPlatform | null, items: readonly ProviderTrack[], signal: AbortSignal): Promise<ImportPreview>;
+  commit(previewId: string, body: ImportConfirmation, signal: AbortSignal): Promise<ImportResult>;
+}
+
+export type ImportDecision = "add" | "reuse" | "skip";
+
+export interface ImportConfirmation {
+  readonly decisions: readonly ImportDecision[];
+  readonly playlist: { action: "copy"; name: string } | { action: "append"; playlistId: string } | { action: "skip" };
+}
+
+export interface ImportResult {
+  readonly playlistId: string | null;
+  readonly createdTracks: number;
+  readonly addedEntries: number;
+  readonly skippedEntries: number;
 }
 
 export interface ImportPreview {
+  readonly previewId: string;
   readonly entries: readonly {
+    readonly canAdd: boolean;
     readonly category: "new" | "duplicate" | "uncertain" | "invalid";
     readonly reason: string;
     readonly sourcePosition: number | null;
@@ -50,6 +67,9 @@ export function createProviderPlaylistsApi(client: LocalApiClient): ProviderPlay
     }),
     tracks: (session, playlist, signal) => client.request<ProviderPlaylistTracks>({
       path: providerPlaylistTracksPath(session, playlist), signal,
+    }),
+    commit: (previewId, body, signal) => client.request<ImportResult>({
+      method: "POST", path: "/imports/" + encodeURIComponent(previewId) + "/commit", body, signal,
     }),
     preview: (platform, items, signal) => client.request<ImportPreview>({
       method: "POST", path: "/imports/preview", body: { platform, items }, signal,

@@ -310,3 +310,33 @@ the field to fix. New rows propose adding a track to the local library.
 
 The response is a read-only comparison with the current library. Close it to
 cancel or request a fresh comparison after the library changes.
+
+## Import confirmation
+
+Preview also accepts an explicit `"platform": null` for an ordered list of
+file-local track IDs. A file ID identifies repeated positions within that preview.
+The service uses metadata to propose cross-library matches. Only provider imports
+can create a persistent platform identity.
+
+Keep the returned `previewId` until confirmation finishes. Send one decision
+per source position to `POST /api/v1/imports/{previewId}/commit`. For example:
+
+```json
+{"decisions":["add","skip","reuse"],"playlist":{"action":"copy","name":"Night train"}}
+```
+
+- `add` accepts an entry with `canAdd: true`. A source ID resolves to one library track.
+- `reuse` accepts the displayed local match or reuses an already accepted occurrence of the same source ID.
+- `skip` excludes that position. Invalid entries always require this decision.
+- `copy` creates a named playlist in source order. `append` with a `playlistId` appends accepted tracks missing at the start of the transaction, in order with repetitions. `skip` as the playlist action imports the accepted tracks into the library alone.
+
+A successful response contains `playlistId` (null for a skipped playlist),
+`createdTracks`, `addedEntries` and `skippedEntries` (positions explicitly skipped).
+Retry the same preview ID and decisions after a lost response. The original
+result persists across restarts and later edits. Changing the decisions for a
+completed preview returns 409 with `urn:robin:problem:import-already-committed`.
+
+Pending previews are read-only snapshots held in service memory for up to 30 minutes
+(the most recent 64 previews). A library revision change, expiry, eviction or
+service restart requires a fresh preview and review. The service signals this
+with 409 and `urn:robin:problem:stale-preview`.

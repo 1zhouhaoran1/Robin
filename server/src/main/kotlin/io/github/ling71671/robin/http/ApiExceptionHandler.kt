@@ -1,5 +1,8 @@
 package io.github.ling71671.robin.http
 
+import io.github.ling71671.robin.imports.AlreadyCommitted
+import io.github.ling71671.robin.imports.InvalidDecision
+import io.github.ling71671.robin.imports.StalePreview
 import java.net.URI
 import org.slf4j.LoggerFactory
 import org.springframework.beans.TypeMismatchException
@@ -146,6 +149,19 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
     @ExceptionHandler(LocalResourceNotFoundException::class)
     fun handleLocalResourceNotFound(ex: LocalResourceNotFoundException): ResponseEntity<Any> =
         problem(HttpStatus.NOT_FOUND, ProblemTypes.NOT_FOUND, "Not found", ex.message)
+
+    @ExceptionHandler(StalePreview::class)
+    fun handleStalePreview(): ResponseEntity<Any> =
+        problem(HttpStatus.CONFLICT, "urn:robin:problem:stale-preview", "Stale preview", "Refresh the preview and review the changes again.")
+
+    @ExceptionHandler(AlreadyCommitted::class)
+    fun handleAlreadyCommitted(): ResponseEntity<Any> =
+        problem(HttpStatus.CONFLICT, "urn:robin:problem:import-already-committed", "Import already committed",
+            "This preview was committed with different decisions.")
+
+    @ExceptionHandler(InvalidDecision::class)
+    internal fun handleInvalidDecision(ex: InvalidDecision): ResponseEntity<Any> =
+        problem(HttpStatus.BAD_REQUEST, ProblemTypes.INVALID_REQUEST, "Invalid import decision", ex.message)
 
     /** SQLite is locked, busy or unreadable: the library is there but cannot be used right now. */
     @ExceptionHandler(DataAccessException::class)

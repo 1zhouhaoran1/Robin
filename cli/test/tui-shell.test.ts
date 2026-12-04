@@ -51,7 +51,7 @@ test("reads an account playlist in order, shows a partial warning, and restores 
   const { api, items } = localPlaylists();
   const playlistId = "source:/music?part#2";
   const calls: [string, string][] = [];
-  const pending = Promise.withResolvers<{ entries: [] }>();
+  const pending = Promise.withResolvers<{ previewId: string; entries: [] }>();
   let previewSignal: AbortSignal | undefined;
   const first = { id: "north", title: "Northern Window", artists: ["Juniper"], album: null, durationMs: null };
   const second = { ...first, id: "twilight", title: "Twilight" };
@@ -63,6 +63,7 @@ test("reads an account playlist in order, shows a partial warning, and restores 
     clearSavedCredential: async () => { throw new Error("Unexpected clear"); },
   };
   const providerPlaylists: ProviderPlaylistsApi = {
+    commit: async () => { throw new Error("Unexpected commit"); },
     preview: async (_, items, signal) => {
       expect(items.map((item) => item.id)).toEqual(["north", "twilight", "north", "rain"]);
       previewSignal = signal;
@@ -110,7 +111,7 @@ test("reads an account playlist in order, shows a partial warning, and restores 
     await Bun.sleep(100); // Allow the terminal's bare-Esc timeout to expire.
     await setup.waitForFrame((frame) => frame.includes("4. Soft Rain"));
     expect(previewSignal?.aborted).toBe(true);
-    pending.resolve({ entries: [] });
+    pending.resolve({ previewId: "preview", entries: [] });
     await setup.flush();
     expect(setup.captureCharFrame()).toContain("Enter Preview");
     await setup.mockInput.pressEscape();
@@ -135,6 +136,7 @@ test("leaving Transfer cancels an account read and discards a late result", asyn
     clearSavedCredential: async () => { throw new Error("Unexpected clear"); },
   };
   const providerPlaylists: ProviderPlaylistsApi = {
+    commit: async () => { throw new Error("Unexpected commit"); },
     preview: async () => { throw new Error("Unexpected preview"); },
     list: async (id, signal) => {
       if (id === "account-1") {
