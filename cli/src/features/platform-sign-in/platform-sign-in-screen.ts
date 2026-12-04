@@ -22,7 +22,7 @@ const back = "> Back (Esc)";
 const colorCell = (topDark: boolean, bottomDark: boolean) =>
   fg(topDark ? palette.ink : palette.paper)(bg(bottomDark ? palette.ink : palette.paper)("▀"));
 
-export function createPlatformSignInScreen(renderer: CliRenderer, api?: ProviderSignInApi, playlists?: ProviderPlaylistsApi) {
+export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderSignInApi | undefined, playlists: ProviderPlaylistsApi | undefined, openPlaylist: (id: string) => void) {
   const root = new BoxRenderable(renderer, {
     id: "transfer-screen", width: "100%", height: "100%", flexDirection: "column", paddingLeft: 1, paddingRight: 1,
   });
@@ -37,7 +37,7 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api?: Provider
   let attempt: AbortController | undefined;
   let countdown: ReturnType<typeof setInterval> | undefined;
   let clearing = false;
-  const browser = playlists === undefined ? undefined : createAccountPlaylistBrowser(playlists, paint, () => void connect());
+  const browser = playlists === undefined ? undefined : createAccountPlaylistBrowser(playlists, paint, () => void connect(), openPlaylist);
 
   function paint() {
     if (!active || root.isDestroyed || renderer.isDestroyed) return;

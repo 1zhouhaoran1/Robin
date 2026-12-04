@@ -1,5 +1,6 @@
 package io.github.ling71671.robin.imports
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import io.github.ling71671.robin.platforms.ProviderPlatform
 import io.github.ling71671.robin.platforms.ProviderTrack
 import io.github.ling71671.robin.tracks.CreateTrackRequest
@@ -7,6 +8,7 @@ import io.github.ling71671.robin.tracks.normalizeTrackText
 import jakarta.validation.Valid
 import jakarta.validation.Validator
 import jakarta.validation.constraints.NotNull
+import java.util.UUID
 import org.springframework.http.CacheControl
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -17,15 +19,19 @@ import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 
-internal data class PreviewRequest(val platform: ProviderPlatform, val items: List<@NotNull @Valid ProviderTrack>)
+internal data class PreviewRequest(
+    @param:JsonProperty(required = true) val platform: ProviderPlatform?,
+    val items: List<@NotNull @Valid ProviderTrack>,
+)
 internal data class LocalMatch(val id: String, val title: String, val artist: String, val album: String?, val durationMs: Long?)
 internal data class PreviewEntry(
     val category: String,
     val reason: String,
     val localMatch: LocalMatch? = null,
     val sourcePosition: Int? = null,
+    val canAdd: Boolean = category == "new",
 )
-internal data class ImportPreview(val entries: List<PreviewEntry>)
+internal data class ImportPreview(val previewId: UUID, val entries: List<PreviewEntry>)
 
 @RestController
 internal class ImportPreviewController(private val planner: ImportPlanner) {
@@ -46,9 +52,10 @@ private data class SourceEntry(val position: Int, val track: ProviderTrack, val 
 }
 
 @Service
-internal class ImportPlanner(private val jdbc: JdbcTemplate, private val validator: Validator) {
+internal class ImportPlanner(private val jdbc: JdbcTemplate, private val validator: Validator, private val previews: PendingPreviews) {
     @Transactional(readOnly = true)
     fun preview(request: PreviewRequest): ImportPreview {
+        val revision = jdbc.queryForObject("SELECT revision FROM library_state WHERE id = 1", Long::class.java)!!
         val entries = request.items.mapIndexed { index, track -> SourceEntry(index + 1, track, invalidReason(track)) }
         val valid = entries.filter { it.invalid == null }
         val byId = valid.groupBy { it.track.id }
@@ -80,10 +87,10 @@ internal class ImportPlanner(private val jdbc: JdbcTemplate, private val validat
                 val remoteId = rs.getString("remote_id")
                 if (remoteId != null && remoteId in byId) localById[remoteId] = match
             },
-            request.platform.id,
+            request.platform?.id,
         )
 
-        return ImportPreview(entries.map { entry ->
+        val plan = entries.map { entry ->
             val id = entry.track.id
             val reliable = localById[id]
             val conflict = conflicts[id]
@@ -92,19 +99,20 @@ internal class ImportPlanner(private val jdbc: JdbcTemplate, private val validat
             val similar = distinctByName[entry.name]?.take(2)?.firstOrNull { it.track.id != id }
             when {
                 entry.invalid != null -> PreviewEntry("invalid", entry.invalid)
-                conflict != null -> PreviewEntry("uncertain", "Entries with this source ID disagree on $conflict.", reliable)
+                conflict != null -> PreviewEntry("uncertain", "Entries with this source ID disagree on $conflict.", reliable, canAdd = reliable == null)
                 reliable != null && entry.conflictsWith(reliable) ->
                     PreviewEntry("uncertain", "The source ID matches a library track but its metadata differs.", reliable)
                 reliable != null -> PreviewEntry("duplicate", "Same platform and track ID as the library track.", reliable)
                 !candidates.isNullOrEmpty() -> PreviewEntry("uncertain",
-                    "Matched by title and artist only. Library candidates: ${candidates.size}.", candidates.values.first())
+                    "Matched by title and artist only. Library candidates: ${candidates.size}.", candidates.values.first(), canAdd = true)
                 similar != null ->
-                    PreviewEntry("uncertain", "Same title and artist as another source ID.", sourcePosition = similar.position)
+                    PreviewEntry("uncertain", "Same title and artist as another source ID.", sourcePosition = similar.position, canAdd = true)
                 first != null && first.position != entry.position ->
                     PreviewEntry("duplicate", "Repeated source ID. Keep this playlist occurrence.", sourcePosition = first.position)
                 else -> PreviewEntry("new", "No matching source ID or title and artist.")
             }
-        })
+        }
+        return previews.register(request, plan, revision)
     }
 
     private fun invalidReason(track: ProviderTrack): String? {

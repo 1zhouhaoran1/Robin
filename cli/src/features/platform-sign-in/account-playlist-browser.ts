@@ -16,7 +16,7 @@ type Page =
 
 type Line = { text: string; color?: string };
 
-export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint: () => void, renewSignIn: () => void) {
+export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint: () => void, renewSignIn: () => void, openPlaylist: (id: string) => void) {
   let session: string | undefined;
   let platform: MusicPlatform;
   let request: AbortController | undefined;
@@ -79,7 +79,9 @@ export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint:
     repaint();
     try {
       const plan = await api.preview(platform, source.result.items, AbortSignal.any([current.signal, AbortSignal.timeout(30_000)]));
-      if (request === current) page = { kind: "review", source, view: createImportReview(source.playlist, source.result, plan) };
+      if (request === current) page = { kind: "review", source, view: createImportReview(source.playlist, source.result, plan, {
+        commit: api.commit, repaint, refresh: () => void preview(source), openPlaylist,
+      }) };
     } catch {
       if (request === current) page = { kind: "preview-error", source };
     } finally {
@@ -194,6 +196,7 @@ export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint:
       void read();
     },
     stop() {
+      if (page.kind === "review") page.view.stop();
       abortRead();
       session = undefined;
       playlists = [];

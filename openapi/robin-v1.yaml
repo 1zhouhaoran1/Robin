@@ -18,7 +18,7 @@ security:
   - localBearer: []
 tags:
   - name: Imports
-    description: Preview proposed changes to the local library
+    description: Preview and confirm changes to the local library
   - name: Tracks
     description: Local music library
   - name: Listening history
@@ -46,7 +46,10 @@ paths:
               required: [platform, items]
               properties:
                 platform:
-                  $ref: '#/components/schemas/ProviderPlatform'
+                  description: Null for file-local track IDs scoped to this preview.
+                  oneOf:
+                    - $ref: '#/components/schemas/ProviderPlatform'
+                    - type: 'null'
                 items:
                   type: array
                   items:
@@ -61,8 +64,9 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [entries]
+                required: [previewId, entries]
                 properties:
+                  previewId: { type: string, format: uuid }
                   entries:
                     type: array
                     items:
@@ -71,6 +75,82 @@ paths:
           $ref: '#/components/responses/InvalidProviderRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '503':
+          $ref: '#/components/responses/TemporarilyUnavailable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /imports/{previewId}/commit:
+    post:
+      tags: [Imports]
+      operationId: commitImport
+      summary: Apply the reviewed decisions atomically or return the previous result
+      parameters:
+        - name: previewId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decisions, playlist]
+              properties:
+                decisions:
+                  type: array
+                  description: One action per preview position, in source order.
+                  items: { type: string, enum: [add, reuse, skip] }
+                playlist:
+                  oneOf:
+                    - type: object
+                      additionalProperties: false
+                      required: [action, name]
+                      properties:
+                        action: { const: copy }
+                        name: { type: string, minLength: 1, maxLength: 200 }
+                    - type: object
+                      additionalProperties: false
+                      required: [action, playlistId]
+                      properties:
+                        action: { const: append }
+                        playlistId: { type: string, format: uuid }
+                    - type: object
+                      additionalProperties: false
+                      required: [action]
+                      properties:
+                        action: { const: skip }
+      responses:
+        '200':
+          description: Stored result, including on retry after restart.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [playlistId, createdTracks, addedEntries, skippedEntries]
+                properties:
+                  playlistId: { type: [string, 'null'], format: uuid }
+                  createdTracks: { type: integer, minimum: 0 }
+                  addedEntries: { type: integer, minimum: 0 }
+                  skippedEntries: { type: integer, minimum: 0, description: Positions explicitly skipped. }
+        '400':
+          $ref: '#/components/responses/InvalidProviderRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Refresh a stale preview. A completed preview accepts only its original decisions.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+              examples:
+                stale:
+                  value: { type: 'urn:robin:problem:stale-preview', title: Stale preview, status: 409, detail: Refresh the preview and review the changes again. }
+                committed:
+                  value: { type: 'urn:robin:problem:import-already-committed', title: Import already committed, status: 409, detail: This preview was committed with different decisions. }
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '503':
@@ -928,8 +1008,11 @@ components:
   schemas:
     ImportPreviewEntry:
       type: object
-      required: [category, reason, localMatch, sourcePosition]
+      required: [category, reason, localMatch, sourcePosition, canAdd]
       properties:
+        canAdd:
+          type: boolean
+          description: The reviewer may explicitly create a local track for this source identity.
         category:
           type: string
           enum: [new, duplicate, uncertain, invalid]
