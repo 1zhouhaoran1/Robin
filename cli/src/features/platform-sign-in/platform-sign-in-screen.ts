@@ -1,6 +1,8 @@
 import { bg, BoxRenderable, fg, StyledText, TextRenderable, type CliRenderer, type TextChunk } from "@opentui/core";
 import { providerNames, type MusicPlatform, type ProviderSignInApi, type WaitingProviderSession } from "../../api/provider-sign-in";
 import type { ProviderPlaylistsApi } from "../../api/provider-playlists";
+import type { Playlist, PlaylistsApi } from "../../api/playlists";
+import { createFileScreen } from "../playlist-files/file-screen";
 import { fitCells } from "../../tui/cells";
 import { palette } from "../../tui/theme";
 import { createAccountPlaylistBrowser } from "./account-playlist-browser";
@@ -11,6 +13,7 @@ const platforms: readonly MusicPlatform[] = ["netease", "qq-music", "kugou"];
 
 type Page =
   | { kind: "picker"; notice?: string }
+  | { kind: "file" }
   | { kind: "connecting" }
   | { kind: "waiting"; session: WaitingProviderSession; code: ReturnType<typeof createTerminalQr> }
   | { kind: "authorized"; id: string }
@@ -22,7 +25,8 @@ const back = "> Back (Esc)";
 const colorCell = (topDark: boolean, bottomDark: boolean) =>
   fg(topDark ? palette.ink : palette.paper)(bg(bottomDark ? palette.ink : palette.paper)("▀"));
 
-export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderSignInApi | undefined, playlists: ProviderPlaylistsApi | undefined, openPlaylist: (id: string) => void) {
+export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderSignInApi | undefined, playlists: ProviderPlaylistsApi | undefined,
+  openPlaylist: (id: string) => void, local?: PlaylistsApi, returnToPlaylists?: () => void) {
   const root = new BoxRenderable(renderer, {
     id: "transfer-screen", width: "100%", height: "100%", flexDirection: "column", paddingLeft: 1, paddingRight: 1,
   });
@@ -31,6 +35,7 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderS
   });
   root.add(view);
 
+  const platformCount = api ? platforms.length : 0;
   let platformIndex = 0;
   let page: Page = { kind: "picker" };
   let active = false;
@@ -39,8 +44,25 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderS
   let clearing = false;
   const browser = playlists === undefined ? undefined : createAccountPlaylistBrowser(playlists, paint, () => void connect(), openPlaylist);
 
+  let fromPlaylist = false;
+  const files = local && playlists ? createFileScreen(renderer, local, playlists, () => {
+    files?.stop();
+    setPage({ kind: "picker" });
+    if (fromPlaylist) returnToPlaylists?.();
+  }, openPlaylist) : undefined;
+  if (files) root.add(files.root);
+
+  function startFile(mode: "open" | "export", playlist?: Playlist) {
+    if (!files) return;
+    fromPlaylist = !!playlist;
+    setPage({ kind: "file" });
+    files.start(mode, playlist);
+  }
+
   function paint() {
     if (!active || root.isDestroyed || renderer.isDestroyed) return;
+    view.visible = page.kind !== "file";
+    if (page.kind === "file") { files?.paint(); return; }
     const width = Math.max(0, renderer.width - 2);
     const height = Math.max(0, renderer.height - 4);
     const platform = platforms[platformIndex]!;
@@ -49,17 +71,23 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderS
     const line = (text = "", color: string = palette.ink) => [fg(color)(fitCells(text, width))];
     const action = (text: string) => line(text, palette.accent);
 
-    if (api === undefined) {
+    if (api === undefined && !files) {
       rows.push(line("Transfer"), line(), line("Browse NetEase Cloud Music playlists from the terminal:"),
         line("robin netease playlists"));
     } else if (page.kind === "picker") {
-      rows.push(line("Choose a music platform"));
+      rows.push(line(files ? "Choose a music platform or file" : "Choose a music platform"));
       if (clearing) rows.push(line("Clearing saved sign-in…", palette.muted));
       else if (page.notice) rows.push(line(page.notice, palette.muted));
-      for (const [index, key] of platforms.entries()) {
+      for (const [index, key] of platforms.slice(0, platformCount).entries()) {
         rows.push(index === platformIndex ? action("> " + providerNames[key]) : line("  " + providerNames[key]));
       }
-      rows.push(line("↑/↓ Choose  Enter Sign in  c Clear saved sign-in", palette.muted), line("Esc Playlists", palette.muted));
+      if (files) {
+        for (const [i, label] of ["Open Robin JSON file", "Export local playlist"].entries()) {
+          rows.push(platformIndex === platformCount + i ? action("> " + label) : line("  " + label));
+        }
+      }
+      rows.push(line(platformIndex >= platformCount ? "↑/↓ Choose  Enter Open" : "↑/↓ Choose  Enter Sign in  c Clear saved sign-in",
+        palette.muted), line("Esc Playlists", palette.muted));
     } else if (page.kind === "waiting") {
       const { session, code } = page;
       const confirming = session.status === "waiting-for-confirmation";
@@ -218,6 +246,7 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderS
 
   function hide() {
     active = false;
+    files?.stop();
     release();
     if (api !== undefined && page.kind === "confirm-clear" && clearReturn.kind === "authorized") {
       void endProviderSession(api, clearReturn.id);
@@ -227,7 +256,9 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderS
   }
 
   function key(name: string): boolean {
-    if (api === undefined || !active) return false;
+    if (!active) return false;
+    if (page.kind === "file") return files?.key(name) ?? false;
+    if (api === undefined && !files) return false;
     if (page.kind === "authorized" && browser?.key(name)) return true;
     if (name === "escape") {
       if (page.kind === "picker") return false;
@@ -241,10 +272,12 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderS
     }
     if (page.kind === "picker") {
       if (name === "up" || name === "down") {
-        platformIndex = (platformIndex + platforms.length + (name === "up" ? -1 : 1)) % platforms.length;
+        const count = platformCount + (files ? 2 : 0);
+        platformIndex = (platformIndex + count + (name === "up" ? -1 : 1)) % count;
         setPage({ kind: "picker" });
-      } else if (name === "return") void connect();
-      else if (name === "c") confirmClear();
+      } else if (name === "return" && platformIndex >= platformCount) startFile(platformIndex === platformCount ? "open" : "export");
+      else if (name === "return") void connect();
+      else if (name === "c" && platformIndex < platformCount) confirmClear();
       else return false;
     } else if (page.kind === "confirm-clear") {
       if (name === "left" || name === "right" || name === "tab") {
@@ -260,7 +293,7 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderS
   }
 
   return {
-    root, key, hide, resize: paint,
+    root, key, hide, resize: paint, exportPlaylist: (playlist: Playlist) => startFile("export", playlist),
     show() {
       active = true;
       root.visible = true;

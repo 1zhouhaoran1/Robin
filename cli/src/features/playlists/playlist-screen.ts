@@ -23,6 +23,7 @@ export function createPlaylistScreen(
   tracksApi: TracksApi,
   options: {
     readonly goToTransfer: () => void;
+    readonly exportFile?: (playlist: Playlist) => void;
     readonly onQuit: () => void;
     readonly onState: () => void;
     readonly onCreated: () => void;
@@ -156,9 +157,9 @@ export function createPlaylistScreen(
       : confirming ? "y Confirm   Esc Cancel"
       : adding ? "/ Search   ↑↓ Choose   PgUp/PgDn Page   Enter Add   Esc Cancel"
       : viewingTitle ? "Esc Back"
-      : details.visible && inEntries ? "↑↓ Move   Enter Details   a Add   d Remove   Esc Back   r Refresh"
+      : details.visible && inEntries ? "↑↓ Move   Enter Details   a Add   d Remove" + (options.exportFile ? "   x Export" : "") + "   Esc Back   r Refresh"
         + (wide ? "   Tab Switch pane" : "")
-      : "↑↓ Move   Enter Open   n New" + (playlist ? "   e Rename   d Delete" : "") + "   r Refresh   q Quit"
+      : "↑↓ Move   Enter Open   n New" + (playlist ? "   e Rename   d Delete" + (options.exportFile ? "   x Export" : "") : "") + "   r Refresh   q Quit"
         + (wide && details.visible ? "   Tab Switch pane" : "");
     options.onState();
   }
@@ -489,6 +490,10 @@ export function createPlaylistScreen(
       created = false;
       notice = "";
       void refresh();
+    }
+    else if (key.name === "x" && playlist && options.exportFile && !viewingTitle) {
+      showingEntries = inEntries;
+      options.exportFile(playlist);
     }
     else if (key.name === "n" && !viewingTitle) editName();
     else if (key.name === "e" && playlist && !inEntries && !viewingTitle) editName(playlist);
