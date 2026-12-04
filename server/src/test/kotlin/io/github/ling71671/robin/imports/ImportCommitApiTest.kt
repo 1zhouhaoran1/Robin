@@ -59,6 +59,27 @@ class ImportCommitApiTest {
     }
 
     @Test
+    fun `two service instances serialize competing previews and share the winning receipt`(@TempDir dir: Path) {
+        val db = dir.resolve("library.db")
+        TestApplications.start(db).use { first ->
+            TestApplications.start(db).use { second ->
+                val clients = listOf(first, second).map { LocalApiTestClient(TestApplications.port(it)) }
+                val urls = clients.map { path(it) }
+                val gate = CyclicBarrier(2)
+                val responses = Executors.newFixedThreadPool(2).use { pool ->
+                    pool.invokeAll(clients.mapIndexed { i, api ->
+                        Callable { gate.await(); api.post(urls[i], copy) }
+                    }).map { it.get() }
+                }
+                assertEquals(listOf(200, 409), responses.map { it.status }.sorted())
+                val winner = responses.indexOfFirst { it.status == 200 }
+                assertEquals(responses[winner].body, clients[1 - winner].post(urls[winner], copy).body)
+                assertEquals(1, clients.first().get("/playlists").json["items"].size())
+            }
+        }
+    }
+
+    @Test
     fun `stale revisions and lost pending previews require a new review`(@TempDir dir: Path) {
         val db = dir.resolve("library.db")
         val pending = TestApplications.start(db).use { ctx ->
@@ -105,6 +126,7 @@ class ImportCommitApiTest {
             api.post("/playlists/$dest/items", """{"trackId":"$existing"}""")
             val url = path(api, """{"platform":null,"items":[$a,$b,$a,${item("", "Invalid")}]}""")
             val append = """{"decisions":["add","reuse","reuse","skip"],"playlist":{"action":"append","playlistId":"$dest"}}"""
+            assertEquals(400, api.post(url, append.replace("\"skip\"", "null")).status)
             assertEquals(400, api.post(url, append.replace("\"skip\"", "\"add\"")).status)
             val saved = api.post(url, append)
             assertEquals(200, saved.status, saved.body)

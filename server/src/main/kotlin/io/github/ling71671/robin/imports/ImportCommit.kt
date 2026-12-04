@@ -5,7 +5,9 @@ import io.github.ling71671.robin.playlists.Playlist
 import io.github.ling71671.robin.playlists.PlaylistNameRequest
 import io.github.ling71671.robin.playlists.PlaylistRepository
 import io.github.ling71671.robin.tracks.normalizeTrackText
+import jakarta.validation.Valid
 import jakarta.validation.Validator
+import jakarta.validation.constraints.NotNull
 import java.util.UUID
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
@@ -22,13 +24,13 @@ internal class AlreadyCommitted : RuntimeException()
 internal class InvalidDecision(override val message: String) : RuntimeException(message)
 
 internal data class PlaylistDecision(val action: String, val name: String? = null, val playlistId: UUID? = null)
-internal data class CommitRequest(val decisions: List<String>, val playlist: PlaylistDecision)
+internal data class CommitRequest(val decisions: List<@NotNull String>, val playlist: PlaylistDecision)
 internal data class ImportResult(val playlistId: UUID?, val createdTracks: Int, val addedEntries: Int, val skippedEntries: Int)
 
 @RestController
 internal class ImportCommitController(private val service: ImportCommitService) {
     @PostMapping("/api/v1/imports/{previewId}/commit", consumes = [MediaType.APPLICATION_JSON_VALUE])
-    fun commit(@PathVariable previewId: UUID, @RequestBody request: CommitRequest): ImportResult =
+    fun commit(@PathVariable previewId: UUID, @Valid @RequestBody request: CommitRequest): ImportResult =
         service.commit(previewId, request)
 }
 
@@ -65,6 +67,7 @@ internal class ImportCommitService(
             "SELECT DISTINCT track_id FROM playlist_items WHERE playlist_id = ?", String::class.java, playlistId.toString(),
         ).toHashSet() else emptySet()
         val resolved = mutableMapOf<String, UUID>()
+        val createdFrom = mutableMapOf<String, ProviderTrack>()
         var created = 0
         var added = 0
         var skipped = 0
@@ -76,7 +79,12 @@ internal class ImportCommitService(
                 "skip" -> { skipped++; continue }
                 "add" -> {
                     if (!entry.canAdd) throw InvalidDecision("Cannot add entry ${index + 1}.")
-                    previous ?: insertTrack(track).also { created++ }
+                    if (previous != null && createdFrom[track.id] != track)
+                        throw InvalidDecision("Conflicting choices for entry ${index + 1}. Reuse the accepted track or skip this entry.")
+                    previous ?: insertTrack(track).also {
+                        createdFrom[track.id] = track
+                        created++
+                    }
                 }
                 "reuse" -> entry.localMatch?.id?.let(UUID::fromString)
                     ?: previous?.takeIf { entry.category == "duplicate" || entry.category == "uncertain" }

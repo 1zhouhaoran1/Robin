@@ -123,9 +123,9 @@ describe.skipIf(jar === null)("local service, end to end", () => {
           await keys.pressArrow("down");
           await shows("> Confirm import");
           keys.pressEnter();
-          await shows("Imported · 1 new tracks · 2 playlist entries", "Open local playlist");
+          await shows("Imported · 1 new track · 2 playlist entries", "Open local playlist");
           keys.pressEnter();
-          await shows("Remote set", "2 tracks", "1.", "2.", "Glass Orchard");
+          await shows("Remote set", "2 tracks", "Glass Orchard");
           const copy = (await playlists.list()).items.find((item) => item.name === "Remote set")!;
           const entries = (await playlists.entries(copy.id)).items;
           expect(entries.map((entry) => entry.track.title)).toEqual(["Glass Orchard", "Glass Orchard"]);
