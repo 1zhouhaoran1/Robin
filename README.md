@@ -6,9 +6,10 @@ the whole library in one SQLite file on your machine. Tracks, ordered playlists
 and listening history stay local; no account is needed for them. Platform
 sign-in is only used to read playlists from your own music account.
 
-Robin is pre-release: v0.1 is in development. [What works today](#what-works-today)
-lists the implemented workflows and [planned for v0.1](#planned-for-v01) lists the
-rest of the release scope.
+Robin V0.1 is a Windows x64 release candidate. The
+[release notes and demo](docs/V0.1_RELEASE_NOTES.md) cover installation, an
+offline playlist exchange and optional authorized imports. A launch on a
+separate pristine Windows x64 system is still required before release.
 
 ## Quick start
 
@@ -220,20 +221,11 @@ Implemented and verified in the current build:
 - **Import preview** in Transfer shows which tracks to add, reuse, review or
   skip and explains each decision. Browse the source order and press Esc to
   cancel and return to the same track.
+- **Confirmed import and sharing**: confirm the accepted positions to create a
+  local ordered copy. Export one playlist as Robin JSON v1, then preview and
+  import it in a second library with its name, order and repetitions intact.
 - **Windows x64 package**: self-contained ZIP verified with a simulated fresh
   user profile, including keyboard checks of the local library and history.
-
-## Planned for v0.1
-
-Not in the current build; the [product requirements](docs/PRD.md) define them as
-release scope:
-
-- **Import into the local library**: confirm and save the accepted changes
-  in one transaction. End-to-end release acceptance covers each
-  [platform](docs/PRD.md#v01-platform-coverage) from QR sign-in through confirmed import.
-- **Playlist file exchange**: export a playlist as a Robin JSON v1 file and
-  import it into another local library, preserving name, order and repetitions
-  ([UC-05](docs/PRD.md#uc-05-sharing)).
 
 ## Development
 
