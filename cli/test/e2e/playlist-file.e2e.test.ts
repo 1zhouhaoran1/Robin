@@ -130,6 +130,15 @@ test.skipIf(!jar)("share a selected playlist through a file between independent 
         expect((await tracks.listTracks()).total).toBe(0);
         expect((await playlists.list()).items).toEqual([]);
 
+        keys.pressEscape();
+        await shows("Choose a music platform or file");
+        keys.pressEscape();
+        await shows("No local playlists yet");
+        keys.pressKey("4");
+        await shows("> Open Robin JSON file");
+        keys.pressEnter();
+        await shows("Open a Robin JSON playlist file");
+        await keys.typeText(file);
         keys.pressEnter();
         await shows("New 2 · Duplicate 1");
         await tracks.createTrack({ title: "Existing local track", artist: "North Pier" });

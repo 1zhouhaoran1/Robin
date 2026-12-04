@@ -177,6 +177,8 @@ test("scans inside Transfer, keeps one challenge across resizes, and retries aft
   const { api } = localPlaylists();
   const nextStatus = Promise.withResolvers<ProviderSession>();
   const expiredStatus = Promise.withResolvers<ProviderSession>();
+  const scanPoll = Promise.withResolvers<void>();
+  const confirmationPoll = Promise.withResolvers<void>();
   let polls = 0;
   const starts: MusicPlatform[] = [];
   const cancelled: string[] = [];
@@ -188,7 +190,14 @@ test("scans inside Transfer, keeps one challenge across resizes, and retries aft
       starts.push(key);
       return starts.length === 1 ? first : { ...first, id: "retry", pollAfterMs: 60_000 };
     },
-    poll: async () => (++polls === 1 ? nextStatus.promise : expiredStatus.promise),
+    poll: async () => {
+      if (++polls === 1) {
+        scanPoll.resolve();
+        return nextStatus.promise;
+      }
+      confirmationPoll.resolve();
+      return expiredStatus.promise;
+    },
     cancel: async (id) => { cancelled.push(id); },
     clearSavedCredential: async () => { throw new Error("Unexpected clear"); },
   };
@@ -207,8 +216,10 @@ test("scans inside Transfer, keeps one challenge across resizes, and retries aft
     setup.resize(60, 26);
     await setup.waitForFrame((frame) => frame.includes("Scan with the QQ Music app.") && frame.includes("▀"));
     expect(starts).toEqual([platform]);
+    await scanPoll.promise;
     nextStatus.resolve({ ...first, status: "waiting-for-confirmation" });
     await setup.waitForFrame((frame) => frame.includes("Confirm in the provider app.") && frame.includes("▀"));
+    await confirmationPoll.promise;
     expiredStatus.resolve({ id: first.id, platform, status: "expired" });
     await setup.waitForFrame((frame) => frame.includes("Code expired") && frame.includes("Retry (Enter)"));
     setup.mockInput.pressEnter();
