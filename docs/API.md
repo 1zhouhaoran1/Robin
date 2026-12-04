@@ -297,3 +297,16 @@ Responses use `Cache-Control: no-store`. The route returns `404` for an
 unknown session or a playlist outside the signed-in account's list,
 `409` when sign-in is required, and `503` when the service cannot load
 the account list or initial playlist details.
+
+## Import preview
+
+`POST /api/v1/imports/preview` takes a recognized `platform` and the ordered
+`items` from a provider playlist read. The client retains the playlist name,
+total and any partial-read warning. The service returns one entry per position.
+Repeated platform IDs can reuse a track while keeping each playlist position.
+A known platform/track ID identifies a local track. Conflicting metadata or a
+normalized title and artist match alone require review. Invalid rows identify
+the field to fix. New rows propose adding a track to the local library.
+
+The response is a read-only comparison with the current library. Close it to
+cancel or request a fresh comparison after the library changes.

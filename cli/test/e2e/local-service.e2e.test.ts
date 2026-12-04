@@ -6,6 +6,7 @@ import path from "node:path";
 import { LocalApiClient, LocalApiProblem } from "../../src/api/client";
 import { createListeningHistoryApi, type ListeningEvent } from "../../src/api/listening-history";
 import { createPlaylistsApi } from "../../src/api/playlists";
+import { createProviderPlaylistsApi } from "../../src/api/provider-playlists";
 import { createTracksApi } from "../../src/api/tracks";
 import { resolveServerJar, startLocalService } from "../../src/runtime/local-service";
 import { mountLibraryApp } from "../../src/tui/app";
@@ -28,6 +29,95 @@ async function waitForTui(predicate: () => boolean | Promise<boolean>, descripti
 }
 
 describe.skipIf(jar === null)("local service, end to end", () => {
+
+  test("Transfer previews four import outcomes and cancellation preserves the library", async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "robin-preview-"));
+    const previousLibrary = process.env.ROBIN_LIBRARY_PATH;
+    process.env.ROBIN_LIBRARY_PATH = path.join(directory, "robin.db");
+    try {
+      const service = await startLocalService();
+      try {
+        const client = new LocalApiClient({ port: service.port, token: service.token });
+        const tracks = createTracksApi(client);
+        const playlists = createPlaylistsApi(client);
+        const history = createListeningHistoryApi(client);
+        const saved = await tracks.createTrack({ title: "Night Train", artist: "Juniper" });
+        await tracks.setFavorite(saved.id, true);
+        await history.recordListen(saved.id);
+        const existing = await playlists.create("Local set");
+        await playlists.append(existing.id, saved.id);
+        await playlists.append(existing.id, saved.id);
+        const snapshot = () => Promise.all([tracks.listTracks(), playlists.list(), playlists.entries(existing.id), history.listEvents()]);
+        const before = await snapshot();
+
+        const first = { id: "a", title: "Glass Orchard", artists: ["Juniper"], album: null, durationMs: null };
+        const items = [first, { ...first, id: "b", title: "NIGHT　TRAIN" }, first, { ...first, id: "c", artists: [] }];
+        await using setup = await createTestRenderer({ width: 72, height: 24 });
+        const app = mountLibraryApp(setup.renderer, tracks, {
+          playlists, history, reduceMotion: true,
+          providerSignIn: {
+            start: async (platform) => ({ id: "session", platform, status: "authorized" }),
+            poll: async () => { throw new Error("Unexpected poll"); },
+            cancel: async () => {}, clearSavedCredential: async () => { throw new Error("Unexpected clear"); },
+          },
+          providerPlaylists: {
+            ...createProviderPlaylistsApi(client),
+            list: async () => ({ items: [{ id: "one", name: "Remote set", trackCount: 5 }] }),
+            tracks: async () => ({ items, total: 5, complete: false,
+              warning: { code: "track-unavailable", message: "One track unavailable." } }),
+          },
+        });
+        try {
+          const keys = setup.mockInput;
+          async function shows(...parts: string[]) {
+            await waitForTui(async () => {
+              await setup.flush();
+              const frame = setup.captureCharFrame();
+              return parts.every((part) => frame.includes(part));
+            }, parts.join(" and "));
+          }
+          keys.pressKey("4");
+          await shows("Choose a music platform");
+          keys.pressEnter();
+          await shows("> Remote set");
+          keys.pressEnter();
+          await shows("Incomplete playlist", "p Preview available");
+          await keys.pressArrow("down");
+          keys.pressKey("p");
+          await shows("Import preview", "Create ordered copy", "New 1 · Duplicate 1", "Uncertain 1 · Invalid 1",
+            "Partial: 4 of 5", "One track unavailable.", "1. Add track", "2. Hold for review", "3. Reuse track", "4. Skip entry");
+          expect(await snapshot()).toEqual(before);
+          await keys.pressArrow("down");
+          keys.pressEnter();
+          await shows("title and artist only", "Library: Night Train", saved.id);
+          await keys.pressEscape();
+          await shows("> 2. Hold for review");
+          await keys.pressArrow("down");
+          keys.pressEnter();
+          await shows("Repeated source ID", "See source entry #1");
+          await keys.pressEscape();
+          await shows("> 3. Reuse track");
+          await keys.pressArrow("down");
+          keys.pressEnter();
+          await shows("Skip entry", "Enter a non-blank artist");
+          expect(await snapshot()).toEqual(before);
+          await keys.pressEscape();
+          await shows("> 4. Skip entry");
+          await keys.pressEscape();
+          await shows("Incomplete playlist", "> 2. NIGHT");
+          expect(await snapshot()).toEqual(before);
+        } finally {
+          app.destroy();
+        }
+      } finally {
+        await service.stop();
+      }
+    } finally {
+      if (previousLibrary === undefined) delete process.env.ROBIN_LIBRARY_PATH;
+      else process.env.ROBIN_LIBRARY_PATH = previousLibrary;
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   test(
     "OpenTUI manages playlist names and individual ordered entries across a restart",

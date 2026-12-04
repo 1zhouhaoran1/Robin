@@ -1,17 +1,24 @@
 import { LocalApiProblem } from "../../api/client";
 import type { ProviderPlaylist, ProviderPlaylistsApi, ProviderPlaylistTracks } from "../../api/provider-playlists";
+import type { MusicPlatform } from "../../api/provider-sign-in";
 import { palette } from "../../tui/theme";
+import { createImportReview } from "./import-preview";
+
+type TracksPage = { kind: "tracks"; playlist: ProviderPlaylist; result: ProviderPlaylistTracks };
 
 type Page =
   | { kind: "loading"; playlist?: ProviderPlaylist }
   | { kind: "playlists" }
-  | { kind: "tracks"; playlist: ProviderPlaylist; result: ProviderPlaylistTracks }
+  | TracksPage
+  | { kind: "preparing" | "preview-error"; source: TracksPage }
+  | { kind: "review"; source: TracksPage; view: ReturnType<typeof createImportReview> }
   | { kind: "error"; playlist?: ProviderPlaylist; message: string; signInRequired: boolean };
 
 type Line = { text: string; color?: string };
 
 export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint: () => void, renewSignIn: () => void) {
   let session: string | undefined;
+  let platform: MusicPlatform;
   let request: AbortController | undefined;
   let playlists: readonly ProviderPlaylist[] = [];
   let playlistIndex = 0;
@@ -64,9 +71,32 @@ export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint:
     }
   }
 
+  async function preview(source: TracksPage) {
+    abortRead();
+    const current = new AbortController();
+    request = current;
+    page = { kind: "preparing", source };
+    repaint();
+    try {
+      const plan = await api.preview(platform, source.result.items, AbortSignal.any([current.signal, AbortSignal.timeout(30_000)]));
+      if (request === current) page = { kind: "review", source, view: createImportReview(source.playlist, source.result, plan) };
+    } catch {
+      if (request === current) page = { kind: "preview-error", source };
+    } finally {
+      if (request === current) {
+        request = undefined;
+        repaint();
+      }
+    }
+  }
+
   function lines(width: number, height: number): Line[] {
     const back = { text: "Esc Back", color: palette.muted };
     switch (page.kind) {
+      case "review": return page.view.lines(width, height);
+      case "preparing": return [{ text: "Comparing with your library…" }, { text: "Esc Cancel" }];
+      case "preview-error": return [{ text: "Could not prepare the import preview.", color: palette.problem },
+        { text: "Enter Retry  Esc Back" }];
       case "loading":
         return page.playlist ? [{ text: page.playlist.name }, { text: "Reading tracks…" }, back]
           : [{ text: "Signed in.", color: palette.positive }, { text: "Loading account playlists…" }, back];
@@ -113,14 +143,25 @@ export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint:
               + (track.artists.length > 0 ? "  ·  " + track.artists.join(", ") : ""),
             color: offset + index === trackIndex ? palette.accent : palette.ink,
           })),
-          { text: "↑/↓ Move  PgUp/PgDn Scroll  r Retry  Esc Playlists", color: palette.muted },
+          { text: result.complete ? "Enter Preview  ↑/↓ Move  r Retry  Esc Playlists"
+            : "Enter Retry  p Preview available entries  Esc Back", color: palette.muted },
         ];
       }
     }
   }
 
   function key(name: string): boolean {
-    if (name === "escape" && page.kind !== "playlists" && page.playlist) {
+    if (page.kind === "review" && page.view.key(name)) {
+      repaint();
+      return true;
+    }
+    if ("source" in page) {
+      if (name === "escape") {
+        abortRead();
+        page = page.source;
+      } else if (page.kind === "preview-error" && name === "return") void preview(page.source);
+      else return false;
+    } else if (name === "escape" && page.kind !== "playlists" && page.playlist) {
       abortRead();
       page = { kind: "playlists" };
     } else if (page.kind === "error" && (name === "return" || name === "r")) {
@@ -133,6 +174,8 @@ export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint:
       if (playlist) void read(playlist);
     } else if (page.kind === "tracks" && (name === "r" || (name === "return" && !page.result.complete))) {
       void read(page.playlist);
+    } else if (page.kind === "tracks" && (name === "p" || name === "return")) {
+      void preview(page);
     } else if (page.kind === "tracks" || page.kind === "playlists") {
       const step = name === "up" ? -1 : name === "down" ? 1 : name === "pageup" ? -pageSize : name === "pagedown" ? pageSize : 0;
       if (step === 0) return false;
@@ -145,7 +188,8 @@ export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint:
 
   return {
     lines, key,
-    open(id: string) {
+    open(id: string, selectedPlatform: MusicPlatform) {
+      platform = selectedPlatform;
       session = id;
       void read();
     },
