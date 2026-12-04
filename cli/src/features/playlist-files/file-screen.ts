@@ -89,6 +89,8 @@ export function createFileScreen(renderer: CliRenderer, local: PlaylistsApi, imp
     request?.abort();
     request = undefined;
     if (page.kind === "review") page.review.stop();
+    pathInput.blur();
+    picker.blur();
     root.visible = false;
   }
 
