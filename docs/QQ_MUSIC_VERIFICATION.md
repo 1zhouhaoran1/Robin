@@ -62,7 +62,7 @@ The 58-track observation above belongs to the historical Python run. Nonempty mu
 
 ### Live verification on Windows
 
-Use a terminal with JDK 21, pnpm, Bun and the CLI dependencies installed. [Development setup](../README.md#development)
+Use a terminal with JDK 21, pnpm, Bun and the CLI dependencies installed. [Development setup](../README.md#build-from-source)
 
 1. Open an interactive PowerShell terminal in the Robin checkout and build the service with `.\gradlew.bat :server:build`. Set `$env:ROBIN_DATA_DIR` to a fresh local directory for the test if you want to keep the test account separate from existing Robin credentials.
 2. From `cli`, run `pnpm start qq-music playlists`. Scan the terminal QR code with the QQ Music app and confirm on the phone. A successful playlist response demonstrates that Robin reached authorization, validated the account and saved the credential. If the QR expires, rerun the command for a fresh challenge.
