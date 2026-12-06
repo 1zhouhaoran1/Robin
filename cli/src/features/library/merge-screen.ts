@@ -20,13 +20,13 @@ function describeRecord(label: string, record: MergeRecord): string {
 
 export function createMergeScreen(renderer: CliRenderer, controller: LibraryController, onClose: () => void) {
   const root = new BoxRenderable(renderer, { flexDirection: "column", flexGrow: 1, minHeight: 0, visible: false });
-  const heading = new TextRenderable(renderer, { content: "Merge two library tracks", fg: palette.ink });
+  const heading = new TextRenderable(renderer, { content: "Merge two library tracks", fg: palette.ink, flexShrink: 0 });
   const picker = createTrackPicker(renderer, controller.tracks, "merge", (other) => {
     if (first) void review(first.id, other.id);
   });
-  const scroll = new ScrollBoxRenderable(renderer, { flexGrow: 1, minHeight: 0, scrollX: false, visible: false });
-  const detail = new TextRenderable(renderer, { fg: palette.ink, wrapMode: "char" });
-  const help = new TextRenderable(renderer, { fg: palette.muted });
+  const scroll = new ScrollBoxRenderable(renderer, { flexGrow: 1, flexBasis: 0, minHeight: 0, scrollX: false, visible: false });
+  const detail = new TextRenderable(renderer, { fg: palette.ink, wrapMode: "word" });
+  const help = new TextRenderable(renderer, { fg: palette.muted, flexShrink: 0, wrapMode: "word" });
   scroll.add(detail);
   root.add(heading);
   root.add(picker.root);
@@ -59,7 +59,7 @@ export function createMergeScreen(renderer: CliRenderer, controller: LibraryCont
         `Relink ${listeningEvents} listening ${listeningEvents === 1 ? "event" : "events"}, preserving recorded titles, artists and times.`,
       ].join("\n\n");
       scroll.scrollTo(0);
-      help.content = "s: swap which track to keep   ↑/↓: scroll   y: confirm merge   Esc: cancel";
+      help.content = "y: confirm  Esc: cancel  s: swap  ↑↓ scroll";
     } catch (error) {
       if (current === generation) detail.content = describeError(error);
     }
@@ -85,7 +85,7 @@ export function createMergeScreen(renderer: CliRenderer, controller: LibraryCont
       root.visible = true;
       scroll.visible = false;
       picker.open(`Select a duplicate of ${track.title} — ${track.artist}`, renderer.width - 2, track.id);
-      help.content = "/: search   PgUp/PgDn: page   Enter: review pair   Esc: cancel";
+      help.content = "Enter: review pair  Esc: cancel  /: search  PgUp/PgDn: page";
     },
     hide() {
       generation++;

@@ -77,10 +77,17 @@ test.skipIf(!resolveServerJar())("review, cancel and merge a repeated playlist t
           await shows("Relink 2 playlist entries");
           await shows("Relink 1 listening event");
           await shows("all 2 platform sources");
-          await shows("y: confirm merge");
+          await shows("y: confirm");
         }
         await review();
+        setup.resize(48, 14);
+        await shows("y: confirm  Esc: cancel");
+        await shows("s: swap");
+        for (let row = 0; row < 40; row++) await keys.pressArrow("down");
+        await shows("artists and times.");
+        await shows("Esc: cancel");
         keys.pressEscape();
+        setup.resize(100, 28);
         await shows("1 match");
         expect(snapshot()).toEqual(before);
         await review();
