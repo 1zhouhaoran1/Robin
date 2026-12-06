@@ -74,7 +74,7 @@ set "ROBIN_JAVA=%~dp0runtime\bin\java.exe"
 endlocal & exit /b %ERRORLEVEL%
 CMD
 cat > "$P/README.txt" <<'TXT'
-Robin V0.1 package (Windows x64)
+Robin v0.2.0 package (Windows x64)
 ================================
 
 Runtime prerequisites: Windows 10 (version 1809 or later) or Windows 11,

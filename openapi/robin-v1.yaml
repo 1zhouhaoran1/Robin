@@ -1,7 +1,7 @@
 openapi: 3.1.1
 info:
   title: Robin Local API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     V0.1 contract for tracks, listening history, local playlists, platform sign-in, and account playlists.
     The CLI launches the service on loopback and uses its assigned port and

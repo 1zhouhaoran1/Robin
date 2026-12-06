@@ -17,7 +17,7 @@ import { providerUsage, runProviderCommand } from "./features/platform-sign-in/p
 import { LocalServiceError, startLocalService, type LocalService } from "./runtime/local-service";
 import { runTui } from "./tui/app";
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 const CLI_USAGE = `Usage: robin <command>
 
 In the Windows package, use .\\robin.cmd for robin. From cli/ in a source
