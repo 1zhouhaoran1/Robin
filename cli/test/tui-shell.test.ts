@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { RGBA } from "@opentui/core";
 import { createTestRenderer, type TestRendererSetup } from "@opentui/core/testing";
+import { LocalApiProblem, LocalServiceUnavailableError } from "../src/api/client";
 import type { Playlist, PlaylistsApi } from "../src/api/playlists";
 import type { ProviderPlaylistsApi } from "../src/api/provider-playlists";
 import type { MusicPlatform, ProviderSession, ProviderSignInApi } from "../src/api/provider-sign-in";
@@ -96,8 +97,9 @@ test("reads an account playlist in order, shows a partial warning, and restores 
     await setup.mockInput.pressArrow("down");
     setup.mockInput.pressEnter();
     const partial = await setup.waitForFrame((frame) => frame.includes("Incomplete playlist") && frame.includes("3. Northern Window"));
-    expect(partial).toContain("3 of 4 tracks");
+    expect(partial).toContain("3 of 4 playlist entries");
     expect(partial).toContain("The next page could not be loaded.");
+    expect(partial).toContain("Enter Retry  p Preview import");
     expect(partial).not.toContain("4. Soft Rain");
     const positions = ["1. Northern Window", "2. Twilight", "3. Northern Window"].map((value) => partial.indexOf(value));
     expect(positions.every((position) => position >= 0)).toBe(true);
@@ -115,10 +117,65 @@ test("reads an account playlist in order, shows a partial warning, and restores 
     expect(previewSignal?.aborted).toBe(true);
     pending.resolve({ previewId: "preview", entries: [] });
     await setup.flush();
-    expect(setup.captureCharFrame()).toContain("Enter Preview");
+    expect(setup.captureCharFrame()).toContain("Enter Preview import");
     await setup.mockInput.pressEscape();
     await Bun.sleep(100); // A bare Esc is delivered after the escape-sequence timeout.
     await setup.waitForFrame((frame) => frame.includes("> Night Train") && frame.includes("2 of 2 playlists"));
+  } finally {
+    app.destroy();
+  }
+});
+
+test("shows the available recovery key for an ended session, a missing playlist and an unavailable preview", async () => {
+  await using setup = await createTestRenderer({ width: 60, height: 18 });
+  let signIns = 0;
+  let previews = 0;
+  const app = mountLibraryApp(setup.renderer, library, {
+    playlists: localPlaylists().api, reduceMotion: true,
+    providerSignIn: {
+      start: async (platform) => ({ id: String(++signIns), platform, status: "authorized" }),
+      cancel: async () => {}, clearSavedCredential: async () => {},
+      poll: async () => { throw new Error("Unexpected poll"); },
+    },
+    providerPlaylists: {
+      list: async (id) => {
+        if (id === "1") throw new LocalApiProblem("urn:robin:problem:provider-sign-in-required", "", 409, "Sign in again.");
+        return { items: [{ id: "old", name: "Old playlist", trackCount: null }, { id: "new", name: "New playlist", trackCount: 0 }] };
+      },
+      tracks: async (_, id) => {
+        if (id === "old") throw new LocalApiProblem("urn:robin:problem:playlist-not-found", "", 404, "Playlist unavailable.");
+        return { complete: true, items: [], total: 0, warning: null };
+      },
+      preview: async () => {
+        if (++previews === 1) throw new LocalServiceUnavailableError("The local service could not be reached.");
+        return { previewId: "preview", entries: [] };
+      },
+      commit: async () => { throw new Error("Unexpected commit"); },
+    },
+  });
+  const shows = (...parts: string[]) => setup.waitForFrame((frame) => parts.every((part) => frame.includes(part)));
+  const keys = setup.mockInput;
+  try {
+    keys.pressKey("4");
+    await shows("Enter Sign in");
+    keys.pressEnter();
+    await shows("The platform session ended.", "Enter Sign in");
+    keys.pressEnter();
+    await shows("> Old playlist");
+    keys.pressEnter();
+    await shows("Playlist unavailable.", "Esc Back to playlists");
+    await keys.pressEscape();
+    await Bun.sleep(100); // Wait for the bare-Esc input timeout.
+    await shows("> Old playlist");
+    await keys.pressArrow("down");
+    keys.pressEnter();
+    await shows("0 playlist entries", "Enter Preview import");
+    keys.pressEnter();
+    await shows("The local service could not be reached.", "Enter Retry");
+    keys.pressEnter();
+    await shows("Import preview", "Empty playlist.", "i Confirm import");
+    expect(signIns).toBe(2);
+    expect(previews).toBe(2);
   } finally {
     app.destroy();
   }
@@ -223,7 +280,7 @@ test("scans inside Transfer, keeps one challenge across resizes, and retries aft
     await setup.waitForFrame((frame) => frame.includes("Confirm in the provider app.") && frame.includes("▀"));
     await confirmationPoll.promise;
     expiredStatus.resolve({ id: first.id, platform, status: "expired" });
-    await setup.waitForFrame((frame) => frame.includes("Code expired") && frame.includes("Retry (Enter)"));
+    await setup.waitForFrame((frame) => frame.includes("Code expired") && frame.includes("Enter Retry"));
     setup.mockInput.pressEnter();
     await setup.waitForFrame((frame) => frame.includes("Waiting for scan") && frame.includes("▀"));
     expect(starts).toEqual([platform, platform]);
@@ -315,7 +372,7 @@ test("keeps ordered duplicate entries, resizes to one pane, and restores the pla
   const { api } = localPlaylists([{ id: "morning", name: "雨夜手记" }, { id: "night", name: "Night Train" }]);
   const app = mountLibraryApp(setup.renderer, library, { playlists: api, history, reduceMotion: true });
   try {
-    const wide = await setup.waitForFrame((frame) => frame.includes("3 tracks") && frame.includes("Glass Orchard"));
+    const wide = await setup.waitForFrame((frame) => frame.includes("3 playlist entries") && frame.includes("Glass Orchard"));
     expect(wide).toContain("Local playlists");
     expect(wide.match(/Glass Orchard/g)).toHaveLength(2);
     expect(wide).toContain("Artist");

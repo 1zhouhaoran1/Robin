@@ -1,4 +1,4 @@
-import { LocalApiClient, LocalApiProblem } from "../../api/client";
+import { LocalApiClient, LocalApiError, LocalApiProblem, LocalServiceUnavailableError } from "../../api/client";
 import { createProviderPlaylistsApi } from "../../api/provider-playlists";
 import { createProviderSignInApi, providerNames, type MusicPlatform, type ProviderSignInApi } from "../../api/provider-sign-in";
 import { startLocalService } from "../../runtime/local-service";
@@ -20,7 +20,12 @@ export async function runProviderCommand(platform: MusicPlatform, args: readonly
   const validId = platform === "netease" ? /^[1-9][0-9]{0,19}$/.test(playlistId) : playlistId.length > 0;
   const validTracks = action === "tracks" && args.length === 2 && validId;
   if (!validAction && !validTracks) {
-    process.stderr.write("Usage:\n" + providerUsage(platform) + "\n");
+    if (action === "tracks") {
+      process.stderr.write(`The tracks command needs one playlist ID. Use an ID from the ${platform} playlists command.\n`);
+    } else {
+      process.stderr.write(`Choose a ${name} command from the list below.\n`);
+    }
+    process.stderr.write(providerUsage(platform) + "\n");
     return 2;
   }
 
@@ -51,7 +56,7 @@ export async function runProviderCommand(platform: MusicPlatform, args: readonly
         const tracks = await playlistApi.tracks(id, playlistId, signal);
         process.stdout.write(JSON.stringify(tracks, null, 2) + "\n");
         if (!tracks.complete) {
-          process.stderr.write((tracks.warning?.message ?? "The playlist read is incomplete.") + "\n");
+          process.stderr.write((tracks.warning?.message ?? "The playlist read is incomplete.") + " Run the command again to retry the read.\n");
           return 1;
         }
         return 0;
@@ -65,7 +70,7 @@ export async function runProviderCommand(platform: MusicPlatform, args: readonly
     }
   } catch (error) {
     if (abort.signal.aborted) return 130;
-    process.stderr.write(errorMessage(error) + "\n");
+    process.stderr.write(errorMessage(error, platform) + "\n");
     return 1;
   }
 }
@@ -77,7 +82,7 @@ async function signIn(api: ProviderSignInApi, platform: MusicPlatform, signal: A
   const result = await signInToProvider(api, platform, {
     signal,
     onWaiting(session) {
-      if (!process.stderr.isTTY) throw new Error(`Open a terminal to sign in to ${name} with a QR code.`);
+      if (!process.stderr.isTTY) throw new Error(`The ${name} QR code needs an interactive terminal. Run the command again with stderr attached to the terminal.`);
       if (session.qr.content !== shownQr) {
         process.stderr.write(renderTerminalQr(session.qr.content, process.stderr.columns, process.stderr.rows) + "\n");
         shownQr = session.qr.content;
@@ -93,11 +98,37 @@ async function signIn(api: ProviderSignInApi, platform: MusicPlatform, signal: A
   });
   if (result.status === "authorized") return result.id;
   if (result.status === "expired") throw new Error("The QR code expired. Run the command again for a new code.");
-  if (result.failureCode === "credential-store-error") throw new Error("Robin could not save the local sign-in.");
-  throw new Error(`${name} did not authorize the sign-in.`);
+  if (result.failureCode === "credential-store-error") {
+    throw new Error("Robin could not save the sign-in. Check write access to the local credential directory and run the command again.");
+  }
+  if (result.failureCode === "provider-error") throw new Error(`${name} could not complete sign-in. Run the command again to retry.`);
+  throw new Error(`${name} did not authorize sign-in. Run the command again and approve the request in the app.`);
 }
 
-function errorMessage(error: unknown): string {
-  if (error instanceof LocalApiProblem) return error.detail;
-  return error instanceof Error ? error.message : "The music platform request failed.";
+function errorMessage(error: unknown, platform: MusicPlatform): string {
+  // User cancellation returns exit 130 before this point. Both fetch and the
+  // sign-in polling delay can be interrupted by the command deadline.
+  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+    return "The platform request timed out. Run the command again to retry.";
+  }
+  if (error instanceof LocalServiceUnavailableError) {
+    return "Robin lost contact with the local service. Run the command again to restart it.";
+  }
+  if (error instanceof LocalApiProblem) {
+    switch (error.type) {
+      case "urn:robin:problem:playlist-not-found":
+        return `${error.message} Use an ID from the ${platform} playlists command.`;
+      case "urn:robin:problem:provider-session-not-found":
+      case "urn:robin:problem:provider-sign-in-required":
+        return "The platform session ended. Run the command again to sign in.";
+      case "urn:robin:problem:provider-not-enabled":
+        return `${providerNames[platform]} is unavailable in this build. Choose another music platform.`;
+      case "urn:robin:problem:invalid-request":
+        return "The service rejected the request. Use --help to check the command arguments.";
+      default:
+        return `${error.message} Run the command again to retry.`;
+    }
+  }
+  if (error instanceof LocalApiError) return `${error.message} Run the command again to retry.`;
+  return error instanceof Error ? error.message : "The music platform request failed. Run the command again to retry.";
 }

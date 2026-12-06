@@ -1,4 +1,5 @@
 import { bg, BoxRenderable, fg, StyledText, TextRenderable, type CliRenderer, type TextChunk } from "@opentui/core";
+import { requestFailureMessage } from "../../api/client";
 import { providerNames, type MusicPlatform, type ProviderSignInApi, type WaitingProviderSession } from "../../api/provider-sign-in";
 import type { ProviderPlaylistsApi } from "../../api/provider-playlists";
 import type { Playlist, PlaylistsApi } from "../../api/playlists";
@@ -26,7 +27,7 @@ const colorCell = (topDark: boolean, bottomDark: boolean) =>
   fg(topDark ? palette.ink : palette.paper)(bg(bottomDark ? palette.ink : palette.paper)("▀"));
 
 export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderSignInApi | undefined, playlists: ProviderPlaylistsApi | undefined,
-  openPlaylist: (id: string) => void, local?: PlaylistsApi, returnToPlaylists?: () => void) {
+  openPlaylist: (id: string) => void, local?: PlaylistsApi, returnToPlaylists?: () => void, setNavigationVisible?: (visible: boolean) => void) {
   const root = new BoxRenderable(renderer, {
     id: "transfer-screen", width: "100%", height: "100%", flexDirection: "column", paddingLeft: 1, paddingRight: 1,
   });
@@ -49,7 +50,7 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderS
     files?.stop();
     setPage({ kind: "picker" });
     if (fromPlaylist) returnToPlaylists?.();
-  }, openPlaylist) : undefined;
+  }, openPlaylist, setNavigationVisible) : undefined;
   if (files) root.add(files.root);
 
   function startFile(mode: "open" | "export", playlist?: Playlist) {
@@ -133,7 +134,7 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderS
           else rows.push(line("Signed in.", palette.positive), action("> Clear saved sign-in (Enter)"), line("Esc Back", palette.muted));
           break;
         case "retry":
-          rows.push(line(page.title, palette.problem), line(page.detail), action("> Retry (Enter)"), line("Esc Back", palette.muted));
+          rows.push(line(page.title, palette.problem), line(page.detail), action("Enter Retry"), line("Esc Back", palette.muted));
           break;
         case "confirm-clear":
           rows.push(line("Clear the saved sign-in for " + name + "?"),
@@ -195,15 +196,17 @@ export function createPlatformSignInScreen(renderer: CliRenderer, api: ProviderS
         setPage({ kind: "authorized", id: result.id });
         browser?.open(result.id, platform);
       }
-      else if (result.status === "expired") setPage({ kind: "retry", title: "Code expired", detail: "Retry for a new code." });
+      else if (result.status === "expired") setPage({ kind: "retry", title: "Code expired", detail: "Request a new code to sign in." });
       else setPage({
         kind: "retry", title: "Sign-in failed",
         detail: result.failureCode === "credential-store-error" ? "Robin could not save the local sign-in."
           : result.failureCode === "authorization-rejected" ? "The sign-in was not authorized in the provider app."
           : "The music platform did not complete sign-in.",
       });
-    } catch {
-      if (attempt === current) setPage({ kind: "retry", title: "Sign-in unavailable", detail: "Check the connection and retry." });
+    } catch (error) {
+      if (attempt === current) setPage({ kind: "retry", title: "Sign-in unavailable",
+        detail: requestFailureMessage(error, "Could not complete the sign-in request."),
+      });
     } finally {
       if (attempt === current) attempt = undefined;
     }

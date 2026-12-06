@@ -105,17 +105,17 @@ internal class NetEaseProvider(private val upstream: NetEaseTransport) :
         checkSession()
         val manifest = manifest(account, playlistId)
         if (manifest.ids.size != manifest.count || selected.trackCount?.let { it != manifest.count } == true) {
-            return partial(emptyList(), manifest.count, ProviderWarningCode.COUNT_MISMATCH, "The playlist count differs from the ordered track list. Refresh and try again.")
+            return partial(emptyList(), manifest.count, ProviderWarningCode.COUNT_MISMATCH, "The playlist count differs from the ordered track list.")
         }
         val tracks = ArrayList<ProviderTrack>(manifest.count)
         for (page in manifest.ids.chunked(TRACK_PAGE_SIZE)) {
             checkSession()
             val details = readTrackDetails(account, page.toSet())
             checkSession()
-            if (details == null) return partial(tracks, manifest.count, ProviderWarningCode.PAGE_UNAVAILABLE, "A page of track details could not be loaded. Try again.")
+            if (details == null) return partial(tracks, manifest.count, ProviderWarningCode.PAGE_UNAVAILABLE, "A page of track details could not be loaded.")
             for (id in page) {
                 val track = details[id] ?: return partial(
-                    tracks, manifest.count, ProviderWarningCode.TRACK_UNAVAILABLE, "The provider omitted a track or its title. Try again for the full playlist.",
+                    tracks, manifest.count, ProviderWarningCode.TRACK_UNAVAILABLE, "The provider omitted a track or its title.",
                 )
                 tracks.add(track)
             }
@@ -124,11 +124,11 @@ internal class NetEaseProvider(private val upstream: NetEaseTransport) :
         val finalManifest = try {
             manifest(account, playlistId)
         } catch (_: ProviderUnavailable) {
-            return partial(tracks, manifest.count, ProviderWarningCode.PLAYLIST_UNCONFIRMED, "The playlist could not be rechecked. Refresh before importing.")
+            return partial(tracks, manifest.count, ProviderWarningCode.PLAYLIST_UNCONFIRMED, "The playlist could not be rechecked.")
         }
         checkSession()
         if (finalManifest != manifest) {
-            return partial(tracks, manifest.count, ProviderWarningCode.PLAYLIST_CHANGED, "The playlist changed while it was being read. Refresh and try again.")
+            return partial(tracks, manifest.count, ProviderWarningCode.PLAYLIST_CHANGED, "The playlist changed while it was being read.")
         }
         return ProviderPlaylistTracks(tracks, manifest.count, complete = true)
     }

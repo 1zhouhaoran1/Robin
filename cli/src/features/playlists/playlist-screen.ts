@@ -3,7 +3,7 @@ import {
   SelectRenderableEvents, TextRenderable, type CliRenderer, type KeyEvent,
 } from "@opentui/core";
 import { LocalApiProblem } from "../../api/client";
-import type { Playlist, PlaylistEntry, PlaylistsApi } from "../../api/playlists";
+import { playlistEntryCount, type Playlist, type PlaylistEntry, type PlaylistsApi } from "../../api/playlists";
 import type { Track, TracksApi } from "../../api/tracks";
 import { fitCells } from "../../tui/cells";
 import { canShowRobin, robinBirdWidth } from "../../tui/components/robin-bird";
@@ -136,21 +136,21 @@ export function createPlaylistScreen(
     if (action?.kind === "delete") {
       confirmation.content = "Delete playlist “" + action.playlist.name + "”? Saved tracks stay in the library.";
     } else if (action?.kind === "remove") {
-      confirmation.content = "Remove entry " + action.position + " (“" + action.entry.track.title + "”) from “"
-        + action.playlist.name + "”? Other occurrences and the library track stay.";
+      confirmation.content = "Remove playlist entry " + action.position + " (“" + action.entry.track.title + "”) from “"
+        + action.playlist.name + "”?\nOther playlist entries and the library track stay.";
     }
     fullTitle.visible = viewingTitle;
     tracks.visible = !viewingTitle;
     columnHeadings.visible = wide && !viewingTitle && savedEntries.length > 0;
     detailHeading.content = playlist === undefined ? "" : fitCells(
-      playlist.name + (previewId === playlist.id && !entryLoading && entryError === "" ? `  ·  ${savedEntries.length} tracks` : ""),
+      playlist.name + (previewId === playlist.id && !entryLoading && entryError === "" ? `  ·  ${playlistEntryCount(savedEntries.length)}` : ""),
       Math.max(1, wide ? Math.floor(bodyWidth() * 0.73) - 3 : bodyWidth() - 1),
     );
     const problem = loadedError || (showDetails ? entryError : "");
     status.fg = problem ? palette.problem : notice ? palette.positive : palette.muted;
     status.content = problem || (!playlistMessage && loading ? "Loading playlists..."
-      : details.visible && entryLoading ? "Loading tracks..."
-      : submitting ? "Saving…" : notice || (details.visible && savedEntries.length === 0 ? "No tracks in this playlist." : ""));
+      : details.visible && entryLoading ? "Loading playlist entries…"
+      : submitting ? "Saving…" : notice || (details.visible && savedEntries.length === 0 ? "No playlist entries yet." : ""));
     const inEntries = renderer.currentFocusedRenderable === tracks;
     help.content = submitting ? "Saving…"
       : naming ? "Enter Save   Esc Cancel"
@@ -372,7 +372,7 @@ export function createPlaylistScreen(
     await save(async () => {
       const entry = await api.append(playlist.id, track.id);
       if (root.isDestroyed) return;
-      notice = "Track added to the playlist.";
+      notice = "Playlist entry added.";
       dismissAction("entries");
       await loadTracks(playlist, entry.id);
     }, async () => {

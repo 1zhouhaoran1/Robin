@@ -20,6 +20,9 @@ import { runTui } from "./tui/app";
 const VERSION = "0.1.0";
 const CLI_USAGE = `Usage: robin <command>
 
+In the Windows package, use .\\robin.cmd for robin. From cli/ in a source
+checkout, use pnpm start.
+
 Commands:
 ${TRACK_COMMANDS}
 ${HISTORY_COMMAND}
@@ -27,8 +30,17 @@ ${providerUsage("netease")}
 ${providerUsage("qq-music")}
 ${providerUsage("kugou")}
 
-Run robin without arguments in an interactive terminal to open the TUI.
-Data goes to stdout and errors go to stderr.`;
+Provider commands sign in as needed. "playlists" lists account playlists,
+"tracks" reads ordered playlist entries, and "logout" clears the saved sign-in.
+JSON goes to stdout. QR prompts and errors go to stderr.
+
+To import, run robin without arguments in an interactive terminal.
+  4       Transfer        Choose a music platform.
+  Enter   Sign in         Scan the QR code and confirm in the app if prompted.
+  Enter   Read            Read the selected account playlist.
+  Enter   Preview import  For an incomplete read, press p to preview or Enter to retry.
+  i       Confirm import  Press Down or Tab to select Confirm import, then Enter to save.
+  Enter   Retry           Retry a failed sign-in or incomplete read.`;
 
 async function main(args: readonly string[]): Promise<number> {
   const option = args[0];

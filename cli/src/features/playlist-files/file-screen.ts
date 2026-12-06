@@ -1,7 +1,7 @@
 import { BoxRenderable, InputRenderable, InputRenderableEvents, SelectRenderable, SelectRenderableEvents,
   StyledText, TextRenderable, fg, type CliRenderer } from "@opentui/core";
 import { resolve } from "node:path";
-import type { Playlist, PlaylistsApi } from "../../api/playlists";
+import { playlistEntryCount, type Playlist, type PlaylistsApi } from "../../api/playlists";
 import type { ProviderPlaylistsApi } from "../../api/provider-playlists";
 import { fitCells } from "../../tui/cells";
 import { inputTheme, palette, selectTheme } from "../../tui/theme";
@@ -19,7 +19,7 @@ type Page =
   | { kind: "review"; path: string; review: ReturnType<typeof createImportReview> };
 
 export function createFileScreen(renderer: CliRenderer, local: PlaylistsApi, imports: ProviderPlaylistsApi,
-  back: () => void, openPlaylist: (id: string) => void) {
+  back: () => void, openPlaylist: (id: string) => void, setNavigationVisible?: (visible: boolean) => void) {
   const root = new BoxRenderable(renderer, { flexDirection: "column", width: "100%", height: "100%", visible: false });
   const heading = new TextRenderable(renderer, { fg: palette.accent, wrapMode: "none" });
   const info = new TextRenderable(renderer, { fg: palette.ink, wrapMode: "char" });
@@ -51,11 +51,11 @@ export function createFileScreen(renderer: CliRenderer, local: PlaylistsApi, imp
         break;
       case "path":
         info.content = page.data ? "Export “" + page.data.playlists[0].name + "” to a local file" : "Open a Robin JSON playlist file";
-        help.content = notice || (page.data ? "Enter Review export   Esc Back" : "Enter Preview   Esc Back");
+        help.content = notice || (page.data ? "Enter Review export   Esc Back" : "Enter Preview import   Esc Back");
         break;
       case "write": {
         const playlist = page.data.playlists[0];
-        info.content = "Export “" + playlist.name + "” · " + playlist.trackIds.length + " entries\n" + page.path;
+        info.content = "Export “" + playlist.name + "” · " + playlistEntryCount(playlist.trackIds.length) + "\n" + page.path;
         help.content = page.replace ? "File exists. Press r to replace it, or Esc to change the path."
           : "Press y to save this file, or Esc to change the path.";
         break;
@@ -79,6 +79,7 @@ export function createFileScreen(renderer: CliRenderer, local: PlaylistsApi, imp
 
   function set(next: Page) {
     page = next;
+    setNavigationVisible?.(next.kind !== "path" && next.kind !== "saving");
     paint();
     if (next.kind === "path") pathInput.focus();
     else if (next.kind === "pick" && picker.options.length) picker.focus();
@@ -92,6 +93,7 @@ export function createFileScreen(renderer: CliRenderer, local: PlaylistsApi, imp
     pathInput.blur();
     picker.blur();
     root.visible = false;
+    setNavigationVisible?.(true);
   }
 
   function prompt(data?: ExportFile) {
@@ -132,7 +134,7 @@ export function createFileScreen(renderer: CliRenderer, local: PlaylistsApi, imp
 
   async function preview(path: string, file?: Source) {
     if (page.kind === "review") page.review.stop();
-    const signal = begin("Reading the file and comparing entries with your library…");
+    const signal = begin("Comparing playlist entries with your library…");
     try {
       file ??= await readPlaylistFile(path);
       if (signal.aborted) return;
@@ -178,7 +180,7 @@ export function createFileScreen(renderer: CliRenderer, local: PlaylistsApi, imp
       if (!target.replace && (error as NodeJS.ErrnoException).code === "EEXIST") set({ ...target, replace: true });
       else {
         prompt(target.data);
-        notice = "Could not save the file. Check the destination path and try again.";
+        notice = "Could not save the file. Check the path, then press Enter to review the export.";
         paint();
       }
     }

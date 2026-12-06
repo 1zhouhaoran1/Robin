@@ -33,7 +33,7 @@ test.skipIf(!jar)("share a selected playlist through a file between independent 
       await withScreen(client, async (setup) => {
         const keys = setup.mockInput;
         const shows = (text: string) => showsFrame(setup, text);
-        await shows("3 tracks");
+        await shows("3 playlist entries");
         keys.pressEnter();
         await keys.pressArrow("down");
         await keys.pressArrow("down");
@@ -41,14 +41,14 @@ test.skipIf(!jar)("share a selected playlist through a file between independent 
         await shows("Export “Amber Coast”");
         await keys.typeText(file);
         keys.pressEnter();
-        await shows("3 entries");
+        await shows("3 playlist entries");
         keys.pressKey("y");
         await shows("File exists");
         expect(await readFile(file, "utf8")).toBe("Previous contents");
         keys.pressKey("r");
         await shows("Saved playlist");
         await keys.pressEscape();
-        await shows("3 tracks");
+        await shows("3 playlist entries");
         const entries = setup.renderer.currentFocusedRenderable as SelectRenderable;
         expect(entries.id).toBe("playlist-entries");
         expect(entries.getSelectedIndex()).toBe(2);
@@ -84,7 +84,15 @@ test.skipIf(!jar)("share a selected playlist through a file between independent 
         for (let i = 0; i < 3; i++) await keys.pressArrow("down");
         keys.pressEnter();
         await shows("Open a Robin JSON playlist file");
+        const validFile = await readFile(file);
+        await writeFile(file, "{");
         await keys.typeText(file);
+        keys.pressEnter();
+        await shows("The file does not contain valid JSON.");
+        await shows("Enter Retry");
+        expect(setup.captureCharFrame()).not.toContain("q Quit");
+        expect(setup.captureCharFrame()).not.toContain("1-4 Choose view");
+        await writeFile(file, validFile);
         keys.pressEnter();
         await shows("New 2 · Duplicate 1");
         await keys.pressEscape();
@@ -112,14 +120,14 @@ test.skipIf(!jar)("share a selected playlist through a file between independent 
           keys.pressEnter();
         };
         await confirm();
-        await shows("Refresh preview");
+        await shows("Enter Preview import");
         expect((await playlists.list()).items).toEqual([]);
         keys.pressEnter();
         await shows("New 2 · Duplicate 1");
         await confirm();
         await shows("2 new tracks · 3 playlist entries");
         keys.pressEnter();
-        await shows("Amber Coast  ·  3 tracks");
+        await shows("Amber Coast  ·  3 playlist entries");
         const list = (await playlists.list()).items;
         expect(list.map((p) => p.name)).toEqual([name]);
         importedId = list[0]!.id;

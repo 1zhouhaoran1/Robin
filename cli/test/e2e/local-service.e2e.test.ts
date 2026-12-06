@@ -81,11 +81,11 @@ describe.skipIf(jar === null)("local service, end to end", () => {
           keys.pressEnter();
           await shows("> Remote set");
           keys.pressEnter();
-          await shows("Incomplete playlist", "p Preview available");
+          await shows("Incomplete playlist", "p Preview import");
           await keys.pressArrow("down");
           keys.pressKey("p");
           await shows("Import preview", "Create ordered copy", "New 1 · Duplicate 1", "Uncertain 1 · Invalid 1",
-            "Partial: 4 of 5", "One track unavailable.", "1. Add track", "2. Hold for review", "3. Reuse track", "4. Skip entry");
+            "Partial: 4 of 5", "One track unavailable.", "1. Add track", "2. Hold for review", "3. Reuse track", "4. Skip playlist entry");
           expect(await snapshot()).toEqual(before);
           await keys.pressArrow("down");
           keys.pressEnter();
@@ -94,30 +94,30 @@ describe.skipIf(jar === null)("local service, end to end", () => {
           await shows("> 2. Hold for review");
           await keys.pressArrow("down");
           keys.pressEnter();
-          await shows("Repeated source ID", "See source entry #1");
+          await shows("Repeated source ID", "See playlist entry #1");
           await keys.pressEscape();
           await shows("> 3. Reuse track");
           await keys.pressArrow("down");
           keys.pressEnter();
-          await shows("Skip entry", "Enter a non-blank artist");
+          await shows("Skip playlist entry", "Enter a non-blank artist");
           expect(await snapshot()).toEqual(before);
           await keys.pressEscape();
-          await shows("> 4. Skip entry");
+          await shows("> 4. Skip playlist entry");
           await keys.pressEscape();
           await shows("Incomplete playlist", "> 2. NIGHT");
           expect(await snapshot()).toEqual(before);
 
           keys.pressKey("p");
-          await shows("Import preview", "i Confirm");
+          await shows("Import preview", "i Confirm import");
           await tracks.createTrack({ title: "Separate edit", artist: "Finch" });
           keys.pressKey("i");
           await shows("> Back to review", "Partial: 4 of 5");
           await keys.pressArrow("down");
           await shows("> Confirm import");
           keys.pressEnter();
-          await shows("Refresh preview");
+          await shows("The import preview is out of date.", "Enter Preview import");
           keys.pressEnter();
-          await shows("Import preview", "i Confirm");
+          await shows("Import preview", "i Confirm import");
           keys.pressKey("i");
           await shows("> Back to review", "Add 1 · Reuse 1 · Skip 2");
           await keys.pressArrow("down");
@@ -125,7 +125,7 @@ describe.skipIf(jar === null)("local service, end to end", () => {
           keys.pressEnter();
           await shows("Imported · 1 new track · 2 playlist entries", "Open local playlist");
           keys.pressEnter();
-          await shows("Remote set", "2 tracks", "Glass Orchard");
+          await shows("Remote set", "2 playlist entries", "Glass Orchard");
           const copy = (await playlists.list()).items.find((item) => item.name === "Remote set")!;
           const entries = (await playlists.entries(copy.id)).items;
           expect(entries.map((entry) => entry.track.title)).toEqual(["Glass Orchard", "Glass Orchard"]);
@@ -208,7 +208,7 @@ describe.skipIf(jar === null)("local service, end to end", () => {
           playlistId = items[0]!.id;
 
           keys.pressEnter();
-          await shows("No tracks in this playlist.");
+          await shows("No playlist entries yet.");
           const appendViaSearch = async (title: string, count: number) => {
             keys.pressKey("a");
             await shows("Add a track to Evening Walk");
@@ -220,7 +220,7 @@ describe.skipIf(jar === null)("local service, end to end", () => {
             keys.pressEnter();
             await shows(title, "1 of 1 tracks");
             keys.pressEnter();
-            await shows(`${count} tracks`, "Track added to the playlist.");
+            await shows(`${count} playlist ${count === 1 ? "entry" : "entries"}`, "Playlist entry added.");
           };
           await appendViaSearch(first.title, 1);
           await appendViaSearch(second.title, 2);
@@ -231,16 +231,16 @@ describe.skipIf(jar === null)("local service, end to end", () => {
           expect(ordered.map((item) => item.track.id)).toEqual([...sourceIds, first.id]);
           expect(new Set(ordered.map((item) => item.id)).size).toBe(4);
           keys.pressKey("d");
-          await shows("Remove entry 4", "Other occurrences");
+          await shows("Remove playlist entry 4", "Other playlist entries and the library track stay.", "y Confirm   Esc Cancel");
           keys.pressEscape();
           await Bun.sleep(100);
-          await shows("4 tracks");
+          await shows("4 playlist entries");
           expect((await playlists.entries(playlistId)).items).toEqual(ordered);
 
           keys.pressKey("d");
-          await shows("Remove entry 4", "y Confirm");
+          await shows("Remove playlist entry 4", "y Confirm");
           keys.pressKey("y");
-          await shows("3 tracks", "Playlist entry removed.");
+          await shows("3 playlist entries", "Playlist entry removed.");
           const { items: retained } = await playlists.entries(playlistId);
           remainingIds = ordered.slice(0, 3).map((item) => item.id);
           expect(retained.map((item) => item.id)).toEqual(remainingIds);
@@ -250,7 +250,7 @@ describe.skipIf(jar === null)("local service, end to end", () => {
           const keys = setup.mockInput;
           await shows("Evening Walk");
           keys.pressEnter();
-          await shows("3 tracks", "Juniper Path", "Evening Bells");
+          await shows("3 playlist entries", "Juniper Path", "Evening Bells");
           const { items } = await playlists.entries(playlistId!);
           expect(items.map((item) => item.id)).toEqual(remainingIds!);
           expect(items.map((item) => item.track.id)).toEqual(sourceIds!);

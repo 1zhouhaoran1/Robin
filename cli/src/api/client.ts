@@ -68,6 +68,15 @@ export class LocalApiError extends Error {
   }
 }
 
+/** Report a failed request without exposing the raw response body. */
+export function requestFailureMessage(error: unknown, fallback: string): string {
+  if (error instanceof LocalApiProblem || error instanceof LocalServiceUnavailableError || error instanceof LocalApiError) {
+    return error.message;
+  }
+  if (error instanceof Error && error.name === "TimeoutError") return "The request timed out.";
+  return fallback;
+}
+
 export class LocalApiClient {
   private readonly baseUrl: string;
   private readonly token: string;

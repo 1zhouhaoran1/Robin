@@ -1,6 +1,11 @@
 import type { LocalApiClient } from "./client";
 import type { Track } from "./tracks";
 
+/** A playlist may contain the same library track more than once. */
+export function playlistEntryCount(count: number): string {
+  return count + (count === 1 ? " playlist entry" : " playlist entries");
+}
+
 export interface Playlist {
   readonly id: string;
   readonly name: string;
