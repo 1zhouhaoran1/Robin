@@ -1,6 +1,8 @@
-# Robin V0.1 terminal interface
+# Robin terminal interface
 
-This guide defines the shared OpenTUI shell for the local playlist, library, history, and transfer workflows. The TUI is keyboard-operated in an interactive terminal. Explicit commands continue to use their documented output conventions.
+This guide uses the OpenTUI labels on `main`. The Windows v0.1.0 package uses the same sign-in and import keys. Its screens use some shorter labels, such as **Preview**. For a walkthrough with the released package, see the [v0.1.0 demo](V0.1_RELEASE_NOTES.md).
+
+A **track** is a record in the library. A **playlist entry** is one occurrence of a track in an ordered playlist. Repeating a track adds another playlist entry.
 
 ## Shell choice
 
@@ -21,7 +23,7 @@ Use `1` through `4` to change views outside a text field. Use arrow keys to chan
 
 ### Keys in the current client
 
-Run `robin` without arguments in an interactive terminal to open Playlists. The local key hints describe the task and the shell footer gives the view shortcuts. Help is inline. Use `q` to quit from a workspace list and `robin --help` for explicit commands.
+In the extracted Windows package, run `.\robin.cmd` from PowerShell to open Playlists. In a source build, run `pnpm start` from `cli/`. Use `q` to quit from a workspace list. The shell footer shows view shortcuts and each screen shows its available actions.
 
 | Workspace | Entry, action and return |
 | --- | --- |
@@ -29,7 +31,7 @@ Run `robin` without arguments in an interactive terminal to open Playlists. The 
 | `2` Library | Focus the track list. `/` focuses title/artist search, Enter applies it, and Esc in search clears it. `a` or `e` focuses the title field for adding or editing. Enter advances to artist, then saves. Tab and Shift+Tab cycle through list, search, title and artist. Esc in the editor discards the edits. Digits and shortcut letters belong to the focused input. Esc from the list opens Playlists. |
 | Library actions | `f` toggles the selected track's favorite mark. `l` records one listen for the selected track and reports the result. Both are explicit writes. `d` names the track and warns that deletion removes it from the library and all local playlists. A fresh `y` confirms that target. Esc, a selection change or leaving the list cancels the prompt. Holding `d` cannot confirm. |
 | `3` History | Also entered with `h` from the Library list. Focus the event list. Each row shows the recorded title, artist and time, newest event first. Opening a track or browsing a playlist never records a listen. The empty state points to `l` in Library. In History and Library, PgUp/PgDn change pages and `r` refreshes. Esc from History returns to Library. |
-| `4` Transfer | Select a music platform with Up or Down and press Enter to sign in. Use the same keys to open an account playlist. PgUp/PgDn browse track positions, `r` retries a read, `c` opens the saved sign-in confirmation, and Esc goes back. The separate `netease`, `qq-music` and `kugou` commands send playlist data to stdout and QR prompts to the interactive terminal on stderr. |
+| `4` Transfer | Choose a platform with Up or Down and press Enter to sign in. Select an account playlist and press Enter to read its playlist entries. Use PgUp/PgDn to browse. Enter previews a complete read or retries an incomplete read. On an incomplete read, `p` previews the available entries. |
 
 On a same-page Library refresh, keep the track by ID or use the nearest remaining index. A new page starts at the top. History reloads its current page on return and keeps the event by ID when present. Playlists restores the playlist by ID and the entry by membership ID where available. Two occurrences of the same track must remain distinguishable. Resizing from two panes to one while navigating entries keeps the entries visible. [Shell](../cli/src/tui/app.ts) · [Playlist browser](../cli/src/features/playlists/playlist-screen.ts) · [Library](../cli/src/features/library/library-screen.ts) · [History](../cli/src/features/listening-history/history-screen.ts)
 
@@ -54,7 +56,7 @@ These sketches use synthetic records. Empty list space is omitted. At 100×28 th
 ```text
  Robin                                            [1 Playlists]  2 Library   3 History   4 Transfer
  ──────────────────────────────────────────────────────────────────────────────────────────────────
- Local playlists              Night Train  ·  3 tracks
+ Local playlists              Night Train  ·  3 playlist entries
                                  #  Track                                     Artist
    Rain Notes                 >  1  戴上耳机以后才听见城市另一端传来的雨声…   林间电台
    Night Train                   2  Glass Orchard                             Glass House
@@ -69,7 +71,7 @@ At 80×24 the header still has tabs, but the browser uses one pane. At 60×20 it
 ```text
  Robin / Playlists
  ──────────────────────────────────────────────────────────
- Night Train  ·  3 tracks
+ Night Train  ·  3 playlist entries
  > 1  戴上耳机以后才听见城市另一端传来的雨声与远处车站缓…
    2  Glass Orchard
    3  Glass Orchard
@@ -91,7 +93,7 @@ In the wide sketch the title has 40 cells, and in the narrow sketch it has 51. R
 
 ### Sign-in panel
 
-From Transfer choose NetEase Cloud Music, QQ Music or Kugou Music. The service checks for a reusable local sign-in. Once authorized, the panel loads the account playlists and focuses the first playlist. While waiting, the panel shows the provider, scan instruction, current state, expiry and Esc Back. It polls at the interval returned by the service. After a scan, the instruction changes to **Confirm in the provider app** and the challenge stays in place.
+In Transfer choose NetEase Cloud Music, QQ Music or Kugou Music and press Enter for **Sign in**. The service checks for a reusable local sign-in. Once authorized, the panel loads the account playlists and focuses the first playlist. While waiting, the panel shows the provider, scan instruction, current state, expiry and Esc Back. It polls at the interval returned by the service. After a scan, the instruction changes to **Confirm in the provider app** and the challenge stays in place.
 
 Both sketches encode the synthetic text `ROBIN-DEMO-23`. The vertical guides in the drawings mark the edges of the light backing and sit outside the symbol. The same code appears at both sizes so its quiet zone can be compared directly. A scannable render must encode the original provider challenge, with dark charcoal-brown modules on solid warm white and an uninterrupted four-module quiet zone on every side. Keep text, focus marks and motion outside that area.
 
@@ -172,33 +174,30 @@ Both sketches encode the synthetic text `ROBIN-DEMO-23`. The vertical guides in 
 
 On resize, measure again using the current challenge, including any rows consumed by wrapped labels or actions. Use side-by-side placement when both the symbol and its instructions fit, and the compact stack on narrow screens. Keep the full quiet zone visible in one frame. If either dimension is short, show the required and available sizes and keep Back reachable. Growing the window redraws a still-valid code without starting another session.
 
-Expiry replaces the code with **Code expired** and focuses **Retry**. On failure, name the problem and offer Retry and Esc Back. Enter on Retry ends the old attempt and requests a fresh challenge. Back stops polling, closes the local attempt and returns focus to the same provider. Switching workspaces also closes an unfinished attempt. **Clear saved sign-in** identifies the provider and asks for confirmation before clearing its local credential. Credentials stay with the service. The interactive panel, its resize behavior and real phone scans belong to the sign-in feature. [Sign-in architecture](ARCHITECTURE.md) · [Current command flow](../cli/src/features/platform-sign-in/provider-command.ts)
+If the QR code expires or sign-in fails, press Enter for **Retry** or Esc for **Back**. Retry starts a new attempt. Esc stops polling and returns to the provider picker. If an account playlist read reports that the platform session ended, press Enter for **Sign in**. To clear a saved sign-in, select the provider in Transfer, press `c`, choose **Clear** with Right and press Enter. [Sign-in architecture](ARCHITECTURE.md)
 
 ### Import review and file export
 
-In Playlists, press `x` on a playlist or one of its entries to export that playlist.
-You can also choose **Export local playlist** in Transfer and select the playlist there.
-Enter a destination path, review the name and entry count, and press `y` to save.
-If the file exists, press `r` to replace it or Esc to edit the path.
-In the receiving library, choose **Open Robin JSON file** in Transfer and enter its path.
-The file opens in the same ordered import preview as an account playlist. Esc returns to
-the path field. Press `i`, select **Confirm import** and press Enter to save the copy.
-After success, Enter opens its local entries.
+1. **Choose the source.** In the signed-in account, select the playlist and press Enter to read its entries. On a complete read press Enter for **Preview import**. On an incomplete read, check how many entries were retrieved and why the read stopped. Press Enter for **Retry**, or `p` for **Preview import** with the available playlist entries. The partial count and warning stay visible through confirmation.
+2. **Review each playlist entry.** In **Import preview**, use Up/Down or PgUp/PgDn to browse. Enter shows the reason, source metadata and any proposed track match. Esc closes details. Space changes the selected entry's decision. Uncertain matches start skipped. Esc from the preview cancels and returns to the source.
+3. **Confirm import.** Press `i` to review the counts. **Back to review** starts selected. Press Down or Tab to select **Confirm import**, then Enter to create the ordered copy. Press Enter on **Open local playlist** to see the saved entries.
+4. **Export or receive a file.** Press `x` on a local playlist or one of its entries, or choose **Export local playlist** in Transfer and select a playlist. Type the destination path and press Enter. Verify the name, entry count and path, then press `y` to save. If the file exists, `r` replaces it and Esc lets you edit the path. In the receiving library choose **Open Robin JSON file**, enter its path and press Enter for **Preview import**. Follow steps 2 and 3. [Playlist sharing requirements](PRD.md#54-playlist-management-and-sharing) · [Transfer architecture](ARCHITECTURE.md#4-import-export-and-sharing)
 
-In Transfer, sign in and open an account playlist. Press Enter on a complete read to preview an ordered copy in the local library. On an incomplete read, Enter retries and `p` previews the available entries with the provider warning. The plan lists every source position and its proposed action. Use the arrows or PgUp/PgDn to browse, then Enter to inspect the reason, source metadata and any proposed match. Esc returns from details to the plan. Esc in the plan cancels and restores the selected track. Opening, browsing and cancelling this preview only read local data.
+| What happened | Next action |
+| --- | --- |
+| Reading account playlists or preparing the import preview failed. | Press Enter for **Retry** after a temporary failure. If the platform session ended, press Enter for **Sign in**. If the selected playlist is missing, press Esc for **Back**, then choose another playlist or press `r` to reload the list. |
+| The file could not be opened or its playlist data is invalid. | Correct the path or the file, then press Enter from the path field to retry. |
+| The preview became stale before confirmation. | Press Enter for **Preview import** to compare against the current library. Review the new decisions before confirming. |
+| The service rejected the chosen decisions. | Press Enter for **Back to review**, change the decisions and reopen confirmation with `i`. |
+| The confirmation request failed without a result. | Press Enter for **Retry** to submit the same confirmation. |
 
-In the plan, Space changes the selected row's decision. Uncertain rows start skipped.
-Press `i` to review the ordered copy and counts. **Back to review** is selected first.
-Press Down or Tab to select **Confirm import**, then Enter to save. On success, Enter
-opens the local playlist. After a stale preview, Enter requests a fresh comparison.
-After a connection failure, Enter retries the same confirmation.
+The original interface design also proposed grouping preview rows by outcome and appending missing tracks to an existing playlist. The current confirmation creates an ordered copy. [Design discussion](https://github.com/LING71671/Robin/issues/23)
 
-The following design also describes additional playlist choices.
+### Provider commands
 
-1. **Choose the input.** Open a Robin JSON v1 file, or sign in and select an account playlist. Keep the source name and playlist name visible. For a platform read, show retrieved and expected counts where known. For example, **Night Train · 60 of 84 entries · page 3 failed** offers Retry first. A separate **Review 60 available entries** action carries the partial-result warning into review. Opening a file, selecting a playlist or accepting a partial read leaves the library untouched.
-2. **Review the changes.** Show the destination library and counts for new tracks, duplicates, uncertain matches and invalid entries. Open a group to inspect a row, the proposed local match and any conflicting fields or validation reason. Reuse a reliable match, resolve or skip uncertain records, and exclude invalid ones. Offer an ordered copy, skip, or append missing tracks to a selected playlist. Show the resulting entry order, including repetitions. Esc from a row returns to its group. Cancelling the preview discards the staged decisions.
-3. **Confirm the local write.** Summarize the source, partial warning if any, destination playlist, track changes, skipped records and playlist action together. Focus **Back to review** first. Move to **Confirm import** and press Enter to commit the accepted changes in one transaction. Report success only after the service returns its result and offer **Open local playlist**. A stale preview requires a refresh and a new review. Retrying the identical successful commit returns the stored result.
-4. **Export a playlist.** From an open local playlist carry its identity into Export. From Transfer choose the playlist first. Review its name, number of entries and local destination path, then confirm the file write. Confirm replacement if the path already exists. Report the saved path or let the user correct it on error. The V0.1 sharing destination is a **Robin JSON v1 file** containing only the selected playlist and its associated track metadata. Platform destinations for writes are outside V0.1. The recipient opens the file in a separate library and uses the same preview and confirmation to preserve the name, order and repetitions. [Product requirements](PRD.md#playlist-management-and-sharing) · [Transfer architecture](ARCHITECTURE.md#4-import-export-and-sharing)
+Run `.\robin.cmd --help` in the extracted Windows folder, or `pnpm start --help` from `cli/` in a source checkout. For example, `.\robin.cmd qq-music playlists` lists account playlists and prompts for sign-in if needed. The `tracks` command takes a playlist ID from that list and reads its ordered playlist entries. The same commands accept `netease` and `kugou` in place of `qq-music`. The `logout` command clears that provider's saved sign-in.
+
+These commands send JSON data to stdout and sign-in prompts or errors to stderr. When a QR code is needed, run the command in an interactive terminal. If it expires or a read is incomplete, rerun the command to retry. To preview and confirm an import, open Transfer in the TUI. [Provider command implementation](../cli/src/features/platform-sign-in/provider-command.ts)
 
 ## Motion
 

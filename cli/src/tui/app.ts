@@ -94,7 +94,7 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
     goToTransfer: () => open("Transfer"), onQuit: requestQuit, onState: updateBird, onCreated: confirmPlaylist,
   });
   const transfer = createPlatformSignInScreen(renderer, options.providerSignIn, options.providerPlaylists,
-    openPlaylist, options.playlists, () => open("Playlists"));
+    openPlaylist, options.playlists, () => open("Playlists"), (enabled) => { footer.visible = shared && enabled; });
 
   function openPlaylist(id: string) {
     open("Playlists");

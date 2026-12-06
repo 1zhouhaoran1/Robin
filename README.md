@@ -24,7 +24,7 @@ The package was verified on Windows 11 x64.
 | Key | View | What you can do |
 | --- | --- | --- |
 | `1` | **Playlists** | Create and edit playlists. Add tracks and remove individual playlist entries while keeping their order and repetitions. |
-| `2` | **Library** | Add, edit, search, and favorite tracks. Press `l` to record a listen or `m` to merge duplicate tracks. |
+| `2` | **Library** | Add, edit, search, and favorite tracks. Press `l` to record a listen. Builds from `main` also support merging duplicate tracks with `m`. |
 | `3` | **History** | Read recorded listens, newest first. Each entry keeps the title, artist, and time saved when you recorded it. |
 | `4` | **Transfer** | Import a playlist from a music account or exchange a playlist file with another Robin library. |
 
@@ -33,26 +33,29 @@ cancel, and `q` from the view list to quit.
 
 ### Merge duplicate tracks
 
-Select a track in **Library** and press `m`. Choose the second track and press
+In a build from `main`, select a track in **Library** and press `m`. Choose the second track and press
 Enter to review the pair. Press `s` to switch which record to keep, `y` to
 confirm the displayed merge, or `Esc` to cancel.
 
 ### Import a playlist
 
-1. Open **Transfer** and choose **NetEase Cloud Music**, **QQ Music**, or
-   **Kugou Music**. When prompted, scan the QR code with the corresponding app
-   and confirm on your phone.
-2. Select an account playlist and press Enter to read its tracks. Press Enter
-   again to open the import preview. If the read is incomplete, check the
-   retrieved count, then press Enter to retry or `p` to preview the available
-   entries.
-3. Review the changes, press `i`, and choose **Confirm import** to create an
-   ordered copy in your local library.
+1. Open **Transfer** with `4`. Choose **NetEase Cloud Music**, **QQ Music**, or
+   **Kugou Music** and press Enter to sign in. If a QR code appears, scan it
+   with the provider app and confirm on your phone. If it expires, press Enter
+   to retry.
+2. Select an account playlist and press Enter to read its playlist entries.
+   Press Enter on a complete read to preview the import. On an incomplete read,
+   check the count and reason. Press Enter to retry, or `p` to preview the
+   import with the available playlist entries.
+3. In **Import preview**, press `i` to open the confirmation. **Back to review**
+   is selected. Press Down to select **Confirm import**, then Enter to save the
+   ordered copy. Press Enter to open the local playlist.
 
 To share a local playlist, choose **Export local playlist** in **Transfer**.
-In the receiving library, choose **Open Robin JSON file**, review the preview,
-and confirm the import. The file carries the playlist name, track metadata, and
-the order of its entries, including repetitions.
+In the receiving library, choose **Open Robin JSON file**, enter its path and
+press Enter to preview the import. Use the same confirmation in step 3.
+A track is a library record. Each occurrence of a track in a playlist is a
+playlist entry. The file preserves their order, including repetitions.
 
 ## Commands and local data
 

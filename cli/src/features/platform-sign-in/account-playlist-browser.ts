@@ -1,4 +1,5 @@
-import { LocalApiProblem } from "../../api/client";
+import { playlistEntryCount } from "../../api/playlists";
+import { LocalApiProblem, requestFailureMessage } from "../../api/client";
 import type { ProviderPlaylist, ProviderPlaylistsApi, ProviderPlaylistTracks } from "../../api/provider-playlists";
 import type { MusicPlatform } from "../../api/provider-sign-in";
 import { palette } from "../../tui/theme";
@@ -10,9 +11,10 @@ type Page =
   | { kind: "loading"; playlist?: ProviderPlaylist }
   | { kind: "playlists" }
   | TracksPage
-  | { kind: "preparing" | "preview-error"; source: TracksPage }
+  | { kind: "preparing"; source: TracksPage }
+  | { kind: "preview-error"; source: TracksPage; message: string }
   | { kind: "review"; source: TracksPage; view: ReturnType<typeof createImportReview> }
-  | { kind: "error"; playlist?: ProviderPlaylist; message: string; signInRequired: boolean };
+  | { kind: "error"; playlist?: ProviderPlaylist; message: string; action: "sign-in" | "back" | "retry" };
 
 type Line = { text: string; color?: string };
 
@@ -59,10 +61,10 @@ export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint:
       if (request !== current) return;
       const signInRequired = error instanceof LocalApiProblem &&
         (error.type === "urn:robin:problem:provider-sign-in-required" || error.type === "urn:robin:problem:provider-session-not-found");
-      const message = signInRequired ? "The platform session ended. Sign in again."
-        : error instanceof LocalApiProblem ? error.detail
-        : playlist ? "Could not read tracks. Check the connection and retry." : "Could not list playlists. Check the connection and retry.";
-      page = { kind: "error", playlist, signInRequired, message };
+      const message = signInRequired ? "The platform session ended."
+        : requestFailureMessage(error, playlist ? "Could not read the playlist entries." : "Could not load account playlists.");
+      const missing = playlist && error instanceof LocalApiProblem && error.type === "urn:robin:problem:playlist-not-found";
+      page = { kind: "error", playlist, message, action: signInRequired ? "sign-in" : missing ? "back" : "retry" };
     } finally {
       if (request === current) {
         request = undefined;
@@ -82,8 +84,10 @@ export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint:
       if (request === current) page = { kind: "review", source, view: createImportReview(source.playlist, source.result, plan, {
         commit: api.commit, repaint, refresh: () => void preview(source), openPlaylist,
       }) };
-    } catch {
-      if (request === current) page = { kind: "preview-error", source };
+    } catch (error) {
+      if (request === current) {
+        page = { kind: "preview-error", source, message: requestFailureMessage(error, "Could not prepare the import preview.") };
+      }
     } finally {
       if (request === current) {
         request = undefined;
@@ -97,16 +101,17 @@ export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint:
     switch (page.kind) {
       case "review": return page.view.lines(width, height);
       case "preparing": return [{ text: "Comparing with your library…" }, { text: "Esc Cancel" }];
-      case "preview-error": return [{ text: "Could not prepare the import preview.", color: palette.problem },
+      case "preview-error": return [...warningLines(page.message, width, height - 1),
         { text: "Enter Retry  Esc Back" }];
       case "loading":
-        return page.playlist ? [{ text: page.playlist.name }, { text: "Reading tracks…" }, back]
+        return page.playlist ? [{ text: page.playlist.name }, { text: "Reading playlist entries…" }, back]
           : [{ text: "Signed in.", color: palette.positive }, { text: "Loading account playlists…" }, back];
       case "error":
         return [
           { text: page.playlist?.name ?? "Account playlists" },
           ...warningLines(page.message, width, height - 2),
-          { text: page.signInRequired ? "> Sign in again (Enter)  Esc Back" : "> Retry (Enter)  Esc Back", color: palette.accent },
+          { text: page.action === "sign-in" ? "Enter Sign in  Esc Back"
+            : page.action === "back" ? "Esc Back to playlists  Enter Retry" : "Enter Retry  Esc Back", color: palette.accent },
         ];
       case "playlists": {
         const help = { text: "↑/↓ Choose  Enter Read  r Reload  c Clear  Esc Back", color: palette.muted };
@@ -122,7 +127,7 @@ export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint:
           ...playlists.slice(offset, offset + pageSize).map((item, index) => {
             const selected = offset + index === playlistIndex;
             return {
-              text: (selected ? "> " : "  ") + item.name + (item.trackCount === null ? "" : `  ·  ${item.trackCount} tracks`),
+              text: (selected ? "> " : "  ") + item.name + (item.trackCount === null ? "" : `  ·  ${playlistEntryCount(item.trackCount)}`),
               color: selected ? palette.accent : palette.ink,
             };
           }),
@@ -131,11 +136,11 @@ export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint:
       }
       case "tracks": {
         const { playlist, result } = page;
-        const warnings = result.complete ? [] : warningLines(result.warning?.message ?? "Some tracks could not be read.", width, height - 4);
+        const warnings = result.complete ? [] : warningLines(result.warning?.message ?? "Some playlist entries could not be read.", width, height - 4);
         pageSize = Math.max(1, height - 3 - warnings.length);
         const offset = windowStart(trackIndex, pageSize, result.items.length);
-        const count = result.complete ? `${result.total} tracks`
-          : `Incomplete playlist · ${result.items.length} of ${result.total} tracks`;
+        const count = result.complete ? playlistEntryCount(result.total)
+          : `Incomplete playlist · ${result.items.length} of ${playlistEntryCount(result.total)}`;
         return [
           { text: playlist.name, color: palette.accent },
           { text: count, color: result.complete ? palette.muted : palette.problem },
@@ -145,8 +150,8 @@ export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint:
               + (track.artists.length > 0 ? "  ·  " + track.artists.join(", ") : ""),
             color: offset + index === trackIndex ? palette.accent : palette.ink,
           })),
-          { text: result.complete ? "Enter Preview  ↑/↓ Move  r Retry  Esc Playlists"
-            : "Enter Retry  p Preview available entries  Esc Back", color: palette.muted },
+          { text: result.complete ? "Enter Preview import  r Retry  ↑/↓ Move  Esc Back"
+            : "Enter Retry  p Preview import  Esc Back", color: palette.muted },
         ];
       }
     }
@@ -167,7 +172,7 @@ export function createAccountPlaylistBrowser(api: ProviderPlaylistsApi, repaint:
       abortRead();
       page = { kind: "playlists" };
     } else if (page.kind === "error" && (name === "return" || name === "r")) {
-      if (page.signInRequired) renewSignIn();
+      if (page.action === "sign-in") renewSignIn();
       else void read(page.playlist);
     } else if (page.kind === "playlists" && name === "r") {
       void read();

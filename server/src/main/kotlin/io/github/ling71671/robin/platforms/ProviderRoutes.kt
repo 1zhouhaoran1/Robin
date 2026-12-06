@@ -116,10 +116,10 @@ internal class ProviderRoutes(private val registry: ProviderRegistry) {
         is InvalidProviderRequest -> detail(HttpStatus.BAD_REQUEST, "invalid-request", "Check the supplied fields.")
         is ProviderNotEnabled -> detail(HttpStatus.UNPROCESSABLE_CONTENT, "provider-not-enabled", "Choose a platform enabled in this build.")
         is ProviderSessionNotFound -> detail(HttpStatus.NOT_FOUND, "provider-session-not-found", "Start a new platform sign-in session.")
-        is ProviderPlaylistNotFound -> detail(HttpStatus.NOT_FOUND, "playlist-not-found", "Choose a playlist from the signed-in account.")
+        is ProviderPlaylistNotFound -> detail(HttpStatus.NOT_FOUND, "playlist-not-found", "The selected playlist was not found in the signed-in account.")
         is ProviderSignInRequired -> detail(HttpStatus.CONFLICT, "provider-sign-in-required", "Sign in to the music platform again.")
-        is ProviderUnavailable -> detail(HttpStatus.SERVICE_UNAVAILABLE, "playlist-source-unavailable", "Try reading the account playlists again later.")
-        is ProviderStartUnavailable -> detail(HttpStatus.SERVICE_UNAVAILABLE, "provider-unavailable", "Try starting platform sign-in again later.")
+        is ProviderUnavailable -> detail(HttpStatus.SERVICE_UNAVAILABLE, "playlist-source-unavailable", "The platform could not return the requested playlist data.")
+        is ProviderStartUnavailable -> detail(HttpStatus.SERVICE_UNAVAILABLE, "provider-unavailable", "The platform could not start sign-in.")
         else -> detail(HttpStatus.INTERNAL_SERVER_ERROR, "internal-error", "The local credential store is unavailable.")
     }
 

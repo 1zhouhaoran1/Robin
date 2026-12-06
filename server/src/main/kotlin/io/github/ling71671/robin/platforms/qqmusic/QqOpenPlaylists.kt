@@ -121,7 +121,7 @@ internal class QqOpenPlaylists(
             }
             val expectedSize = minOf(pageSize, reported - offset)
             if (reply.path("songlist_size").qqCount() != rows.size() || rows.size() != expectedSize) {
-                return stop(ProviderWarningCode.COUNT_MISMATCH, "Expected $expectedSize tracks but received ${rows.size()}.")
+                return stop(ProviderWarningCode.COUNT_MISMATCH, "Expected $expectedSize playlist entries but received ${rows.size()}.")
             }
             val batch = mutableListOf<ProviderTrack>()
             for (row in rows) {
@@ -194,7 +194,7 @@ internal class QqOpenPlaylists(
     }
 
     private fun partial(items: List<ProviderTrack>, total: Int, code: ProviderWarningCode, reason: String) =
-        ProviderPlaylistTracks(items, total, false, ProviderPlaylistWarning(code, "$reason Read ${items.size} of $total entries."))
+        ProviderPlaylistTracks(items, total, false, ProviderPlaylistWarning(code, "$reason Read ${items.size} of $total playlist entries."))
 
     private companion object {
         const val PAGE_SIZE = 10

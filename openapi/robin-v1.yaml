@@ -1540,7 +1540,7 @@ components:
             type: urn:robin:problem:playlist-source-unavailable
             title: Music platform unavailable
             status: 503
-            detail: Try reading the account playlists again later.
+            detail: The platform could not return the requested playlist data.
     InvalidProviderRequest:
       description: Malformed JSON, invalid fields, or an invalid path parameter.
       content:
@@ -1584,7 +1584,7 @@ components:
             type: urn:robin:problem:provider-unavailable
             title: Music platform unavailable
             status: 503
-            detail: Try starting platform sign-in again later.
+            detail: The platform could not start sign-in.
     InvalidTrackId:
       description: The path does not carry a valid track ID.
       content:

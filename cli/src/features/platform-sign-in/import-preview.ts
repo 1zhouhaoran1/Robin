@@ -1,8 +1,9 @@
-import { LocalApiProblem } from "../../api/client";
+import { playlistEntryCount } from "../../api/playlists";
+import { LocalApiProblem, requestFailureMessage } from "../../api/client";
 import type { ImportDecision, ImportResult, ProviderPlaylistsApi, ImportPreview, ProviderPlaylist, ProviderPlaylistTracks } from "../../api/provider-playlists";
 import { palette } from "../../tui/theme";
 
-const labels = { add: "Add track", reuse: "Reuse track", skip: "Skip entry" };
+const labels = { add: "Add track", reuse: "Reuse track", skip: "Skip playlist entry" };
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /** Wrap detail fields so long titles, opaque IDs and reasons can be read in a narrow terminal. */
@@ -83,10 +84,13 @@ export function createImportReview(playlist: ProviderPlaylist, source: ProviderP
       stage = "success";
     } catch (error) {
       if (current.signal.aborted) return;
-      if (error instanceof LocalApiProblem && error.type === "urn:robin:problem:stale-preview") stage = "stale";
-      else if (error instanceof LocalApiProblem && error.status === 400) stage = "invalid";
-      else stage = "error";
-      problem = error instanceof LocalApiProblem ? error.detail : "Could not confirm the import.";
+      if (error instanceof LocalApiProblem && error.type === "urn:robin:problem:stale-preview") {
+        stage = "stale";
+        problem = "The import preview is out of date.";
+      } else {
+        stage = error instanceof LocalApiProblem && error.status === 400 ? "invalid" : "error";
+        problem = requestFailureMessage(error, "Could not confirm the import.");
+      }
     } finally {
       if (!current.signal.aborted) controls.repaint();
     }
@@ -102,20 +106,23 @@ export function createImportReview(playlist: ProviderPlaylist, source: ProviderP
     const heading = { text: "Import preview · " + playlist.name, color: palette.accent };
     if (stage === "saving") return [heading, { text: "Saving import…" }];
     if (stage === "success" && result) return [heading,
-      { text: `Imported · ${result.createdTracks} new track${result.createdTracks === 1 ? "" : "s"} · ${result.addedEntries} playlist entries`, color: palette.positive },
+      { text: `Imported · ${result.createdTracks} new track${result.createdTracks === 1 ? "" : "s"} · ${playlistEntryCount(result.addedEntries)}`, color: palette.positive },
       { text: "> Open local playlist (Enter)  Esc Back" }];
-    if (stage === "invalid") return [heading, ...wrap(problem, width).map((text) => ({ text })), { text: "Enter Back to review" }];
-    if (stage === "stale" || stage === "error") return [heading, ...wrap(problem, width).map((text) => ({ text })),
-      { text: stage === "stale" ? "Enter Refresh preview  Esc Back" : "Enter Retry confirmation  Esc Back" }];
+    if (stage === "invalid" || stage === "stale" || stage === "error") {
+      const action = stage === "invalid" ? "Enter Back to review"
+        : stage === "stale" ? "Enter Preview import  Esc Back" : "Enter Retry  Esc Back";
+      return [heading, ...wrap(problem, width).slice(0, Math.max(1, height - 2)).map((text) => ({ text })), { text: action }];
+    }
     if (stage === "confirm") {
       const accepted = decisions.map((_, i) => decisionAt(i));
       const count = (kind: ImportDecision) => accepted.filter((choice) => choice === kind).length;
       return [heading, { text: "Local library · Create ordered copy" },
         { text: `Add ${count("add")} · Reuse ${count("reuse")} · Skip ${count("skip")}` },
         ...(source.complete ? [] : wrap(`Partial: ${source.items.length} of ${source.total} · ${source.warning.message}`, width)
-          .slice(0, Math.max(1, height - 5)).map((text) => ({ text }))),
+          .slice(0, Math.max(1, height - 6)).map((text) => ({ text }))),
         { text: (confirmFocused ? "  " : "> ") + "Back to review" },
-        { text: (confirmFocused ? "> " : "  ") + "Confirm import" }];
+        { text: (confirmFocused ? "> " : "  ") + "Confirm import" },
+        { text: "↑/↓ Choose  Enter Select  Esc Back", color: palette.muted }];
     }
     const entry = plan.entries[index];
     const track = source.items[index];
@@ -127,7 +134,7 @@ export function createImportReview(playlist: ProviderPlaylist, source: ProviderP
         "Title: " + track.title, "Artists: " + track.artists.join(", "), "Source ID: " + track.id,
         ...(track.album === null ? [] : ["Album: " + track.album]),
         ...(track.durationMs === null ? [] : [`Duration: ${track.durationMs} ms`]),
-        ...(entry.sourcePosition === null ? [] : [`See source entry #${entry.sourcePosition}.`]),
+        ...(entry.sourcePosition === null ? [] : [`See playlist entry #${entry.sourcePosition}.`]),
         ...(match ? ["Library: " + match.title + " · " + match.artist, "Local ID: " + match.id,
           ...(match.album === null ? [] : ["Local album: " + match.album]),
           ...(match.durationMs === null ? [] : [`Local duration: ${match.durationMs} ms`])] : []),
@@ -136,7 +143,7 @@ export function createImportReview(playlist: ProviderPlaylist, source: ProviderP
       maxScroll = Math.max(0, fields.length - pageSize);
       scroll = Math.min(scroll, maxScroll);
       return [heading, ...fields.slice(scroll, scroll + pageSize).map((text) => ({ text })),
-        { text: "↑/↓ Scroll  Esc Plan", color: palette.muted }];
+        { text: "↑/↓ Scroll  Esc Back", color: palette.muted }];
     }
 
     const header: { text: string; color?: string }[] = [heading, { text: "Local library · Create ordered copy" },
@@ -152,8 +159,8 @@ export function createImportReview(playlist: ProviderPlaylist, source: ProviderP
     return [...header, ...plan.entries.slice(offset, offset + pageSize).map((_, i) => ({
       text: `${offset + i === index ? "> " : "  "}${offset + i + 1}. ${label(offset + i)} · ${source.items[offset + i]!.title}`,
       color: offset + i === index ? palette.accent : palette.ink,
-    })), ...(plan.entries.length ? [] : [{ text: source.complete ? "Empty playlist." : "No available entries." }]),
-    { text: "Enter Details  Space Choose  i Confirm  Esc Cancel", color: palette.muted }];
+    })), ...(plan.entries.length ? [] : [{ text: source.complete ? "Empty playlist." : "No available playlist entries." }]),
+    { text: plan.entries.length ? "i Confirm import  Enter Details  Space Choose  Esc Cancel" : "i Confirm import  Esc Cancel", color: palette.muted }];
   }
 
   function key(name: string): boolean {
