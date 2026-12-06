@@ -24,12 +24,18 @@ The package was verified on Windows 11 x64.
 | Key | View | What you can do |
 | --- | --- | --- |
 | `1` | **Playlists** | Create and edit playlists. Add tracks and remove individual playlist entries while keeping their order and repetitions. |
-| `2` | **Library** | Add, edit, search, and favorite tracks. Press `l` to record a listen. |
+| `2` | **Library** | Add, edit, search, and favorite tracks. Press `l` to record a listen or `m` to merge duplicate tracks. |
 | `3` | **History** | Read recorded listens, newest first. Each entry keeps the title, artist, and time saved when you recorded it. |
 | `4` | **Transfer** | Import a playlist from a music account or exchange a playlist file with another Robin library. |
 
 The footer shows the keys for the current view. Press `Esc` to go back or
 cancel, and `q` from the view list to quit.
+
+### Merge duplicate tracks
+
+Select a track in **Library** and press `m`. Choose the second track and press
+Enter to review the pair. Press `s` to switch which record to keep, `y` to
+confirm the displayed merge, or `Esc` to cancel.
 
 ### Import a playlist
 

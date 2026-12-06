@@ -235,6 +235,7 @@ export function mountLibraryApp(renderer: CliRenderer, tracks: TracksApi, option
     dismissConfirmation();
     if (current !== undefined) {
       if (current === transfer) transfer.hide();
+      if (current === library) library.hide();
       if (current === playlists) playlists.hide();
       renderer.currentFocusedRenderable?.blur();
       current.root.visible = false;

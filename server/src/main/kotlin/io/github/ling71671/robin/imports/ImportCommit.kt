@@ -1,5 +1,6 @@
 package io.github.ling71671.robin.imports
 
+import io.github.ling71671.robin.http.StalePreview
 import io.github.ling71671.robin.platforms.ProviderTrack
 import io.github.ling71671.robin.playlists.Playlist
 import io.github.ling71671.robin.playlists.PlaylistNameRequest
@@ -19,7 +20,6 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
 import tools.jackson.databind.json.JsonMapper
 
-internal class StalePreview : RuntimeException()
 internal class AlreadyCommitted : RuntimeException()
 internal class InvalidDecision(override val message: String) : RuntimeException(message)
 

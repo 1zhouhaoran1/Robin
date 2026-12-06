@@ -370,6 +370,63 @@ class TrackManagementApiTests {
         assertEquals("Midnight Walk", api.get("/tracks/$id").json["title"].asString())
     }
 
+    @Test
+    fun `merge rejects invalid pairs, a reversed decision and changes since review`() {
+        val a = create("Evening Tide", "Blue Pier")["id"].asString()
+        val b = create("Evening Tide Live", "Blue Pier")["id"].asString()
+        val path = "/tracks/$a/merge/$b"
+        assertEquals(400, api.get("/tracks/$a/merge/$a").status)
+        assertEquals(400, api.get("/tracks/$a/merge/1-1-1-1-1").status)
+        assertEquals(404, api.get("/tracks/$a/merge/${UUID.randomUUID()}").status)
+        assertEquals(401, api.get(path, auth = null).status)
+        val preview = api.get(path)
+        assertEquals(200, preview.status)
+        val body = """{"version":${preview.json["version"]}}"""
+        assertEquals(401, api.post(path, body, auth = null).status)
+        assertEquals(400, api.post(path, "{}").status)
+        assertEquals(409, api.post("/tracks/$b/merge/$a", body).status)
+        api.post("/listening-events", """{"trackId":"$b"}""")
+        assertEquals(409, api.post(path, body).status)
+        val refreshed = api.get(path).json
+        api.put("/tracks/$a", """{"title":"New title","artist":"Blue Pier"}""")
+        assertEquals(409, api.post(path, """{"version":${refreshed["version"]}}""").status)
+        assertEquals(2, api.get("/tracks").json["total"].asInt())
+    }
+
+    @Test
+    fun `failed final delete rolls back all merge writes and the same preview can be retried`() {
+        val keep = create("Field", "North")["id"].asString()
+        val remove = create("Field Demo", "West")["id"].asString()
+        jdbc.update("UPDATE tracks SET favorite = 1 WHERE id = ?", remove)
+        val playlist = UUID.randomUUID().toString()
+        jdbc.update("INSERT INTO playlists VALUES (?, 'Repeats')", playlist)
+        for ((position, id) in listOf(remove, keep, remove).withIndex()) {
+            jdbc.update("INSERT INTO playlist_items VALUES (?, ?, ?, ?)", UUID.randomUUID().toString(), playlist, id, position)
+        }
+        jdbc.update("INSERT INTO track_sources VALUES ('netease', 'test-first', ?), ('netease', 'test-second', ?)", keep, remove)
+        api.post("/listening-events", """{"trackId":"$remove"}""")
+        fun snapshot() = listOf("tracks", "playlist_items", "listening_events", "track_sources", "library_state")
+            .map { jdbc.queryForList("SELECT * FROM $it ORDER BY rowid") }
+        val before = snapshot()
+        val path = "/tracks/$keep/merge/$remove"
+        val preview = api.get(path).json
+        assertEquals(2, preview["remove"]["playlistEntries"].asInt())
+        assertEquals(1, preview["remove"]["listeningEvents"].asInt())
+        assertEquals(1, preview["keep"]["sources"].asInt())
+        assertEquals(before, snapshot())
+        val body = """{"version":${preview["version"]}}"""
+        jdbc.execute("CREATE TRIGGER fail_delete BEFORE DELETE ON tracks BEGIN SELECT RAISE(ABORT, 'test rollback'); END")
+        try {
+            assertEquals(503, api.post(path, body).status)
+            assertEquals(before, snapshot())
+        } finally {
+            jdbc.execute("DROP TRIGGER fail_delete")
+        }
+        assertEquals(true, api.post(path, body).json["favorite"].asBoolean())
+        assertEquals(404, api.post(path, body).status)
+        assertEquals(listOf(keep, keep), jdbc.queryForList("SELECT track_id FROM track_sources", String::class.java))
+    }
+
     // --- helpers ---
 
     private fun create(title: String, artist: String): JsonNode {

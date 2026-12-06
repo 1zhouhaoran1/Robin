@@ -2,7 +2,6 @@ package io.github.ling71671.robin.http
 
 import io.github.ling71671.robin.imports.AlreadyCommitted
 import io.github.ling71671.robin.imports.InvalidDecision
-import io.github.ling71671.robin.imports.StalePreview
 import java.net.URI
 import org.slf4j.LoggerFactory
 import org.springframework.beans.TypeMismatchException
@@ -29,6 +28,9 @@ import tools.jackson.databind.exc.UnrecognizedPropertyException
 
 // Match Kotlin's trim rules so a validated field cannot become empty when stored.
 internal const val NON_BLANK_TEXT = "(?s).*[^\\p{javaWhitespace}\\p{javaSpaceChar}].*"
+
+internal class StalePreview : RuntimeException()
+internal class InvalidTrackPair : RuntimeException()
 
 class LocalResourceNotFoundException(override val message: String) : RuntimeException(message)
 
@@ -109,7 +111,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
         val message = when (name) {
             "limit" -> "Choose a whole number from 1 to 100."
             "offset" -> "Choose a whole number of 0 or more."
-            "id" -> "Use a track ID from the library."
+            "id", "duplicateId" -> "Use a track ID from the library."
             "playlistId", "itemId" -> "Enter a UUID."
             else -> "Choose a whole number."
         }
@@ -149,6 +151,10 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
     @ExceptionHandler(LocalResourceNotFoundException::class)
     fun handleLocalResourceNotFound(ex: LocalResourceNotFoundException): ResponseEntity<Any> =
         problem(HttpStatus.NOT_FOUND, ProblemTypes.NOT_FOUND, "Not found", ex.message)
+
+    @ExceptionHandler(InvalidTrackPair::class)
+    fun handleInvalidTrackPair(): ResponseEntity<Any> =
+        problem(HttpStatus.BAD_REQUEST, ProblemTypes.INVALID_REQUEST, "Invalid track pair", "Select two different tracks.")
 
     @ExceptionHandler(StalePreview::class)
     fun handleStalePreview(): ResponseEntity<Any> =

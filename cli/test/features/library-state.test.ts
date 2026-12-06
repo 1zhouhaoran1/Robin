@@ -60,6 +60,8 @@ describe("LibraryController", () => {
       updateTrack: async () => track,
       deleteTrack: async () => {},
       setFavorite: async () => track,
+      previewMerge: async () => { throw new Error("Unexpected preview"); },
+      confirmMerge: async () => { throw new Error("Unexpected merge"); },
     });
     const olderRefresh = controller.refresh();
     nextPage = Promise.resolve({ items: [track], total: 1, limit: 50, offset: 0 });

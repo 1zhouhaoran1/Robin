@@ -14,6 +14,7 @@ import { LocalApiProblem } from "../../api/client";
 import type { ListeningHistoryApi } from "../../api/listening-history";
 import type { Track } from "../../api/tracks";
 import type { LibraryController, LibrarySnapshot } from "./library-state";
+import { createMergeScreen } from "./merge-screen";
 
 export interface LibraryScreenOptions {
   readonly onQuit?: () => void;
@@ -24,6 +25,7 @@ export interface LibraryScreenOptions {
 export interface LibraryScreen {
   readonly root: BoxRenderable;
   show(): void;
+  hide(): void;
   destroy(): void;
 }
 
@@ -88,7 +90,7 @@ export function createLibraryScreen(
   const status = new TextRenderable(renderer, { id: "library-status", content: "" });
   const help = new TextRenderable(renderer, {
     id: "library-help",
-    content: "a: add  e: edit  d: delete  f: favorite  /: search  r: refresh  q: quit" +
+    content: "a: add  e: edit  d: delete  f: favorite  m: merge  /: search  r: refresh  q: quit" +
       (options.history === undefined ? "" : "\nl: record listen  h: listening history"),
     fg: COLOR_HELP,
   });
@@ -103,13 +105,21 @@ export function createLibraryScreen(
     height: "100%",
     padding: 1,
   });
-  root.add(heading);
-  root.add(searchInput);
-  root.add(list);
-  root.add(pageHelp);
-  root.add(form);
-  root.add(status);
-  root.add(help);
+  const browse = new BoxRenderable(renderer, { flexDirection: "column", flexGrow: 1, minHeight: 0 });
+  const merge = createMergeScreen(renderer, controller, () => {
+    merge.hide();
+    browse.visible = true;
+    list.focus();
+  });
+  root.add(browse);
+  root.add(merge.root);
+  browse.add(heading);
+  browse.add(searchInput);
+  browse.add(list);
+  browse.add(pageHelp);
+  browse.add(form);
+  browse.add(status);
+  browse.add(help);
 
   let renderedOffset = 0;
   let pendingDelete: Track | null = null;
@@ -226,6 +236,7 @@ export function createLibraryScreen(
 
   const onKeypress = (key: KeyEvent): void => {
     if (!root.visible || root.isDestroyed || key.defaultPrevented) return;
+    if (merge.root.visible) { merge.key(key); return; }
     const focused = renderer.currentFocusedRenderable;
     const typing = focused === titleInput || focused === artistInput;
 
@@ -289,6 +300,14 @@ export function createLibraryScreen(
         titleInput.focus();
         render(controller.snapshot);
       }
+    } else if (key.name === "m" && plainKey && focused === list) {
+      const track = selectedTrack();
+      if (track && !key.repeated && !controller.snapshot.loading && !deleting) {
+        key.preventDefault();
+        controller.dismissMessages();
+        browse.visible = false;
+        merge.open(track);
+      }
     } else if (key.name === "d" && plainKey && focused === list) {
       const track = selectedTrack();
       if (track !== null && !key.repeated && !deleting && !controller.snapshot.loading) {
@@ -329,6 +348,7 @@ export function createLibraryScreen(
   };
   renderer.keyInput.on("keypress", onKeypress);
 
+  renderer.on("resize", merge.resize);
   render(controller.snapshot);
   const unsubscribe = controller.subscribe(() => render(controller.snapshot));
   list.focus();
@@ -339,7 +359,14 @@ export function createLibraryScreen(
       root.visible = true;
       list.focus();
     },
+    hide() {
+      merge.hide();
+      browse.visible = true;
+      root.visible = false;
+    },
     destroy() {
+      merge.hide();
+      renderer.off("resize", merge.resize);
       unsubscribe();
       renderer.keyInput.off("keypress", onKeypress);
       root.destroyRecursively();

@@ -82,6 +82,8 @@ describe("library screen", () => {
       updateTrack: async () => { throw new Error("Unexpected updateTrack call"); },
       deleteTrack: async () => { throw new Error("Unexpected deleteTrack call"); },
       setFavorite: async () => { throw new Error("Unexpected setFavorite call"); },
+      previewMerge: async () => { throw new Error("Unexpected preview"); },
+      confirmMerge: async () => { throw new Error("Unexpected merge"); },
     });
 
     await setup.dispose();

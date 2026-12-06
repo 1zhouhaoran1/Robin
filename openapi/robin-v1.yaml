@@ -391,6 +391,76 @@ paths:
           $ref: '#/components/responses/TemporarilyUnavailable'
         '500':
           $ref: '#/components/responses/InternalError'
+  /tracks/{id}/merge/{duplicateId}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Track whose identity and metadata will be kept.
+        schema: { type: string, format: uuid }
+      - name: duplicateId
+        in: path
+        required: true
+        description: Distinct track whose references will be moved.
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Tracks]
+      operationId: previewTrackMerge
+      summary: Review the two tracks and their affected references without writing.
+      responses:
+        '200':
+          description: A consistent view of both tracks. Discard this response to cancel.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MergePreview' }
+        '400':
+          description: The pair, ID or confirmation body is invalid.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/TrackNotFound' }
+        '503': { $ref: '#/components/responses/TemporarilyUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      tags: [Tracks]
+      operationId: confirmTrackMerge
+      summary: Confirm the reviewed pair in one transaction.
+      description: |
+        Keeps the first track's metadata, either favorite and all source links.
+        Playlist entries retain their IDs and positions, including repeated tracks.
+        Listening events retain their recorded title, artist and time.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version]
+              properties:
+                version: { type: string, minLength: 1 }
+      responses:
+        '200':
+          description: The retained track with its resulting favorite state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Track' }
+        '409':
+          description: The review is stale. Fetch a new preview and confirm again.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '400':
+          description: The pair, ID or confirmation body is invalid.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/TrackNotFound' }
+        '503': { $ref: '#/components/responses/TemporarilyUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /tracks/{id}/favorite:
     parameters:
       - name: id
@@ -1309,6 +1379,27 @@ components:
           $ref: '#/components/schemas/TrackText'
         artist:
           $ref: '#/components/schemas/TrackText'
+    MergePreview:
+      type: object
+      required: [keep, remove, version]
+      properties:
+        keep: { $ref: '#/components/schemas/MergeRecord' }
+        remove: { $ref: '#/components/schemas/MergeRecord' }
+        version:
+          type: string
+          description: Opaque confirmation value for this ordered pair and snapshot.
+    MergeRecord:
+      type: object
+      required: [track, album, genre, durationMs, isrc, playlistEntries, listeningEvents, sources]
+      properties:
+        track: { $ref: '#/components/schemas/Track' }
+        album: { type: [string, 'null'] }
+        genre: { type: [string, 'null'] }
+        durationMs: { type: [integer, 'null'], format: int64 }
+        isrc: { type: [string, 'null'] }
+        playlistEntries: { type: integer, minimum: 0 }
+        listeningEvents: { type: integer, minimum: 0 }
+        sources: { type: integer, minimum: 0 }
     SetFavoriteRequest:
       type: object
       additionalProperties: false
