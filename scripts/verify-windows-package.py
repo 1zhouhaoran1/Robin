@@ -184,7 +184,7 @@ class Screen:
 
 # --- Phase A: command mode on a fresh profile, from the extracted zip ---
 r = run_cmd(["--version"])
-check("robin.cmd --version (zip copy, spaced+CJK path)", r.returncode == 0 and "robin 0.1.0" in r.stdout,
+check("robin.cmd --version (zip copy, spaced+CJK path)", r.returncode == 0 and r.stdout.strip() == "robin 0.2.0",
       (r.stdout + r.stderr).strip()[:200])
 
 r = run_cmd(["track", "add", "Midnight Walk", "North Harbor"])

@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "io.github.ling71671"
-version = "0.1.0-SNAPSHOT"
+version = "0.2.0"
 description = "Robin local REST service"
 
 java {
