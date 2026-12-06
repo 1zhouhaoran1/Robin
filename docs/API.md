@@ -90,6 +90,20 @@ The favorite body is a JSON object with one required boolean field. Setting the 
 
 Edits and favorite states persist in the library across service restarts. The TUI exposes these operations as `e` (edit), `d` (delete), `f` (favorite) and `/` (search) from the track list. Press `y` to confirm a deletion or Escape to cancel. Page Up and Page Down switch pages in the library and search results.
 
+## Merge a pair of tracks
+
+Use `GET /api/v1/tracks/{id}/merge/{duplicateId}` to review a pair. The first ID
+selects the record to keep. The response includes both records, their playlist
+entry, listening event and platform source counts, and a version for confirmation.
+To switch the retained record, reverse the IDs and fetch a new preview.
+
+Discard the preview to cancel. To confirm, POST `{"version":"<reviewed version>"}`
+to the same path. A successful merge returns the retained track. Its metadata
+survives, either favorite carries over, and all platform sources follow it.
+Playlist entries keep their IDs and positions. Listening events keep their
+recorded title, artist and time. A stale review returns `409` and requires a
+fresh preview. A missing track returns `404`.
+
 ## Listening history
 
 Send `POST /api/v1/listening-events` with an `application/json` body containing the saved track ID as `trackId`. The service returns `201 Created` with the recorded listen.

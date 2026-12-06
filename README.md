@@ -94,6 +94,10 @@ adding or editing:
 
 ![Library view with three synthetic tracks and the add-track form](docs/images/tui-library.png)
 
+To merge duplicates, select a track in Library and press `m`. Choose the
+second track and press Enter to review both records. Press `s` to switch
+which record to keep, `y` to confirm the displayed merge, or Esc to cancel.
+
 History shows manually recorded listens, newest first, with the recorded title,
 artist and UTC time:
 
@@ -104,7 +108,7 @@ artist and UTC time:
 | View | Keys | What you can do |
 | --- | --- | --- |
 | `1` Playlists | ↑↓, Enter, `n`, `e`, `d`, `a`, `y`, `r`, Tab, Esc, `q` | Create, rename, or delete a playlist. Open it to add tracks or remove individual entries. |
-| `2` Library | `a`, `e`, `d`, `f`, `/`, `r`, `l`, `h`, PgUp/PgDn, `q` | Add, edit, delete (`d` then `y` or Esc), favorite, search, page, record a listen, open history |
+| `2` Library | `a`, `e`, `d`, `f`, `m`, `/`, `r`, `l`, `h`, PgUp/PgDn, `q` | Add, edit, delete (`d` then `y` or Esc), favorite, merge a pair, search, page, record a listen, open history |
 | `3` History | `r`, Esc, `q` | Read recorded listens, newest first |
 | `4` Transfer | ↑↓, Enter, PgUp/PgDn, `r`, `c`, Esc, `q` | Sign in by QR code, choose an account playlist, and read tracks in source order |
 

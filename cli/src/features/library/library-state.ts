@@ -38,7 +38,7 @@ export class LibraryController {
   private refreshId = 0;
   private readonly listeners = new Set<() => void>();
 
-  constructor(private readonly tracks: TracksApi, onChange?: () => void) {
+  constructor(readonly tracks: TracksApi, onChange?: () => void) {
     if (onChange) this.listeners.add(onChange);
   }
 
@@ -134,6 +134,19 @@ export class LibraryController {
       this.set({ problem: describeError(error) });
       return { ok: false, error };
     }
+  }
+
+  async confirmMerge(keep: string, remove: string, version: string): Promise<void> {
+    this.dismissMessages();
+    try {
+      const track = await this.tracks.confirmMerge(keep, remove, version);
+      this.set({ notice: `Merged tracks. Kept "${track.title}" by ${track.artist}.` });
+    } catch (error) {
+      await this.refresh();
+      this.set({ problem: describeError(error) });
+      return;
+    }
+    await this.refresh();
   }
 
   async toggleFavorite(track: Track): Promise<TrackActionResult> {

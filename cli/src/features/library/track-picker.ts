@@ -5,20 +5,20 @@ import {
 import type { Track, TrackPage, TracksApi } from "../../api/tracks";
 import { fitCells } from "../../tui/cells";
 import { inputTheme, palette, selectTheme } from "../../tui/theme";
-import { describeError } from "../library/library-state";
+import { describeError } from "./library-state";
 
 const PAGE_SIZE = 50;
 
-export function createPlaylistTrackPicker(renderer: CliRenderer, api: TracksApi, onAdd: (track: Track) => void) {
+export function createTrackPicker(renderer: CliRenderer, api: TracksApi, prefix: string, onSelect: (track: Track) => void) {
   const root = new BoxRenderable(renderer, {
-    id: "playlist-track-picker", flexGrow: 1, minHeight: 0, width: "100%", flexDirection: "column", visible: false,
+    id: prefix + "-track-picker", flexGrow: 1, minHeight: 0, width: "100%", flexDirection: "column", visible: false,
   });
   const title = new TextRenderable(renderer, { fg: palette.ink, wrapMode: "none" });
   const input = new InputRenderable(renderer, {
-    ...inputTheme, id: "playlist-track-search", placeholder: "Search by title or artist",
+    ...inputTheme, id: prefix + "-track-search", placeholder: "Search by title or artist",
   });
   const choices = new SelectRenderable(renderer, {
-    ...selectTheme, id: "playlist-track-choices", flexGrow: 1, minHeight: 1, showDescription: false, options: [],
+    ...selectTheme, id: prefix + "-track-choices", flexGrow: 1, minHeight: 1, showDescription: false, options: [],
   });
   const status = new TextRenderable(renderer, { fg: palette.muted, wrapMode: "none" });
   root.add(title);
@@ -26,7 +26,8 @@ export function createPlaylistTrackPicker(renderer: CliRenderer, api: TracksApi,
   root.add(choices);
   root.add(status);
 
-  let playlistName = "";
+  let heading = "";
+  let excludedId: string | undefined;
   let query = "";
   let result: TrackPage | undefined;
   let offset = 0;
@@ -36,14 +37,15 @@ export function createPlaylistTrackPicker(renderer: CliRenderer, api: TracksApi,
   let width = renderer.width - 2;
 
   function render() {
-    title.content = fitCells("Add a track to " + playlistName, width);
-    choices.options = (result?.items ?? []).map((item) => ({
+    title.content = fitCells(heading, width);
+    choices.options = (result?.items ?? []).filter((track) => track.id !== excludedId).map((item) => ({
       name: fitCells(item.title + "  ·  " + item.artist, width - 3),
       description: "", value: item,
     }));
     status.fg = error ? palette.problem : palette.muted;
     const message = error || (loading ? "Loading tracks…"
       : !result?.items.length ? (query ? "No tracks match this search." : "No tracks in the local library.")
+      : !choices.options.length ? "No other tracks on this page."
       : `${result.offset + 1}–${result.offset + result.items.length} of ${result.total} tracks`);
     status.content = fitCells(message, width);
   }
@@ -76,13 +78,14 @@ export function createPlaylistTrackPicker(renderer: CliRenderer, api: TracksApi,
   });
   choices.on(SelectRenderableEvents.ITEM_SELECTED, () => {
     const track = choices.getSelectedOption()?.value as Track | undefined;
-    if (root.visible && !loading && track) onAdd(track);
+    if (root.visible && !loading && track) onSelect(track);
   });
 
   return {
     root,
-    open(name: string, columns: number) {
-      playlistName = name;
+    open(label: string, columns: number, exclude?: string) {
+      heading = label;
+      excludedId = exclude;
       width = columns;
       query = "";
       input.value = "";

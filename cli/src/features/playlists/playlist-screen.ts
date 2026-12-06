@@ -9,7 +9,7 @@ import { fitCells } from "../../tui/cells";
 import { canShowRobin, robinBirdWidth } from "../../tui/components/robin-bird";
 import { inputTheme, palette, selectTheme } from "../../tui/theme";
 import { describeError } from "../library/library-state";
-import { createPlaylistTrackPicker } from "./playlist-track-picker";
+import { createTrackPicker } from "../library/track-picker";
 
 type Action =
   | { kind: "name"; playlist?: Playlist }
@@ -52,7 +52,7 @@ export function createPlaylistScreen(
   const name = new InputRenderable(renderer, { ...inputTheme, id: "playlist-name", placeholder: "Playlist name", maxLength: 200 });
   const formTitle = new TextRenderable(renderer, { fg: palette.ink, wrapMode: "word" });
   const confirmation = new TextRenderable(renderer, { fg: palette.ink, wrapMode: "word", marginTop: 1, marginBottom: 1 });
-  const picker = createPlaylistTrackPicker(renderer, tracksApi, (track) => void append(track));
+  const picker = createTrackPicker(renderer, tracksApi, "playlist", (track) => void append(track));
   form.add(formTitle);
   form.add(name);
   const status = new TextRenderable(renderer, { fg: palette.muted });
@@ -361,7 +361,7 @@ export function createPlaylistScreen(
     notice = "";
     loadedError = "";
     action = next;
-    if (next.kind === "add") picker.open(next.playlist.name, bodyWidth());
+    if (next.kind === "add") picker.open("Add a track to " + next.playlist.name, bodyWidth());
     else renderer.currentFocusedRenderable?.blur();
     update();
   }

@@ -37,7 +37,26 @@ export interface UpdateTrackInput {
   readonly artist: string;
 }
 
+export interface MergeRecord {
+  readonly track: Track;
+  readonly album: string | null;
+  readonly genre: string | null;
+  readonly durationMs: number | null;
+  readonly isrc: string | null;
+  readonly playlistEntries: number;
+  readonly listeningEvents: number;
+  readonly sources: number;
+}
+
+export interface MergePreview {
+  readonly keep: MergeRecord;
+  readonly remove: MergeRecord;
+  readonly version: string;
+}
+
 export interface TracksApi {
+  previewMerge(keep: string, remove: string): Promise<MergePreview>;
+  confirmMerge(keep: string, remove: string, version: string): Promise<Track>;
   createTrack(input: CreateTrackInput): Promise<Track>;
   listTracks(options?: ListTracksOptions): Promise<TrackPage>;
   getTrack(id: string): Promise<Track>;
@@ -47,7 +66,11 @@ export interface TracksApi {
 }
 
 export function createTracksApi(client: LocalApiClient): TracksApi {
+  const mergePath = (keep: string, remove: string) =>
+    `/tracks/${encodeURIComponent(keep)}/merge/${encodeURIComponent(remove)}`;
   return {
+    previewMerge: (keep, remove) => client.request({ path: mergePath(keep, remove) }),
+    confirmMerge: (keep, remove, version) => client.request({ method: "POST", path: mergePath(keep, remove), body: { version } }),
     createTrack: (input) => client.request<Track>({ method: "POST", path: "/tracks", body: input }),
     listTracks: (options = {}) =>
       client.request<TrackPage>({ path: "/tracks", query: { limit: options.limit, offset: options.offset, q: options.q } }),

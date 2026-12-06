@@ -16,6 +16,8 @@ const library: TracksApi = {
   createTrack: async () => { throw new Error("Unexpected POST"); },
   updateTrack: async () => { throw new Error("Unexpected PUT"); },
   setFavorite: async () => { throw new Error("Unexpected favorite"); },
+  previewMerge: async () => { throw new Error("Unexpected preview"); },
+  confirmMerge: async () => { throw new Error("Unexpected merge"); },
   deleteTrack: async () => { throw new Error("Unexpected DELETE"); },
 };
 const history = {

@@ -1,5 +1,6 @@
 package io.github.ling71671.robin.imports
 
+import io.github.ling71671.robin.http.StalePreview
 import java.time.Duration
 import java.util.UUID
 import org.springframework.stereotype.Component
